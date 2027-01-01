@@ -38,7 +38,11 @@ Con cualquier proveedor compatible con la API de OpenAI (`/chat/completions`). N
 
 Necesitas Word de Microsoft 365 (WordApi 1.3; los comentarios y el control de cambios piden WordApi 1.4) y [Node.js](https://nodejs.org) 20.6 o posterior.
 
-1. **Configuración:** si ya usas Yupana para Excel, no hace falta nada: el servidor usa el `.env` de `glm-excel` (en la carpeta de al lado, o en la de arriba si esta carpeta vive dentro de `glm-excel`). Si no, o si quieres otro modelo para Word:
+1. **Configuración:** si ya usas Yupana para Excel, no hace falta nada: el servidor usa el `.env` de `glm-excel` si clonas este repositorio en la carpeta de al lado:
+   ```powershell
+   git clone https://github.com/Fjgl96/glm-word.git
+   ```
+   Las dos carpetas, `glm-excel` y `glm-word`, tienen que quedar juntas. Si no, o si quieres otro modelo para Word:
    ```powershell
    Copy-Item .env.example .env
    notepad .env

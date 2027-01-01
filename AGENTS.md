@@ -4,7 +4,7 @@ Este es **Yupana para Word** (glm-word): un complemento de Word que redacta, res
 
 Todo se escribe en español: interfaz, mensajes, prompts, comentarios y commits. La persona usa Windows con PowerShell.
 
-Hoy el código vive en la carpeta `word/` de glm-excel, lista para moverse tal cual a su propio repositorio `glm-word`. No depende de nada de glm-excel salvo, opcionalmente, su `.env`.
+Clónalo en la carpeta de al lado de glm-excel (`../glm-excel`): así usa su `.env` y las pruebas comparan `bitacora.mjs`. No depende de nada más de glm-excel. Hasta el 1 de enero de 2027 vivió en la carpeta `word/` de glm-excel, y su historial viene de ahí.
 
 ## Archivos
 | Archivo | Qué hace |
@@ -80,8 +80,7 @@ El texto del documento nunca va a la bitácora con el nivel `info`.
 6. `npm run logs`: deben aparecer `panel_abierto`, `accion`, `insertar` y `sugerencia`.
 
 ## Pendientes
-1. Moverlo a su propio repositorio `glm-word` (hoy no se pudo crear desde el agente).
-2. Sumar Word a `scripts/prueba-integral.mjs` y `scripts/ver-logs.mjs` de glm-excel y glm-ppt (propuesta en `docs/propuestas/`).
-3. Recibir el paquete de cifras de Yupana para Excel por el relevo (`/api/paneles`, `app: "word"`) para redactar informes con cifras y fuentes, como ya hace PowerPoint.
-4. Documentos largos: hoy el límite es 60 000 caracteres por acción; falta trabajar por secciones.
-5. Tablas: la lectura usa `body.text`, así que las tablas llegan como texto plano.
+1. Sumar Word a `scripts/prueba-integral.mjs` y `scripts/ver-logs.mjs` de glm-excel y glm-ppt (propuesta en `docs/propuestas/`).
+2. Recibir el paquete de cifras de Yupana para Excel por el relevo (`/api/paneles`, `app: "word"`) para redactar informes con cifras y fuentes, como ya hace PowerPoint.
+3. Documentos largos: hoy el límite es 60 000 caracteres por acción; falta trabajar por secciones.
+4. Tablas: la lectura usa `body.text`, así que las tablas llegan como texto plano.

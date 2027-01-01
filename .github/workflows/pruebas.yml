@@ -1,4 +1,3 @@
-# Para cuando esta carpeta sea su propio repositorio (glm-word). Dentro de glm-excel corre .github/workflows/word.yml.
 name: Pruebas
 on:
   push:
@@ -9,7 +8,15 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
+        with:
+          path: glm-word
+      # Yupana para Excel (público) va en la carpeta de al lado: la prueba de compartidos compara bitacora.mjs.
+      - uses: actions/checkout@v4
+        with:
+          repository: Fjgl96/glm-excel
+          path: glm-excel
       - uses: actions/setup-node@v4
         with:
           node-version: 22
       - run: npm test
+        working-directory: glm-word
