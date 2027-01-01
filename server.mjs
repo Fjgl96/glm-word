@@ -8,6 +8,7 @@ import { fileURLToPath } from 'node:url';
 import { crearBitacora } from './bitacora.mjs';
 import { leerEnv, cargarEntorno as cargarEntornoCore } from './core/env-node.mjs';
 import { REINTENTABLES, pedirConReintento } from './core/reintento.mjs';
+import { errorDiagnostico } from './core/errores.mjs';
 import { leerSolicitud, mensajes, leerRespuesta, notaReintento, reintentable } from './acciones.mjs';
 
 const ROOT = dirname(fileURLToPath(import.meta.url));
@@ -104,7 +105,7 @@ export async function ejecutarAccion(sol, cfg, fetchImpl, bit) {
       if (regla === 'cortada') limite = Math.min(limite * 2, 65536);
       // El texto del documento no se escribe en la bitácora; solo la regla que falló.
       bit.escribir({ tipo: 'llamada_modelo', nivel: reintenta || mejor ? 'aviso' : 'error', modelo: cfg.model, ms: Date.now() - t0, status, ok: false, intento,
-        accion: sol.accion, regla, fin, error: validar ? 'Respuesta fuera del contrato' : String(error.message).slice(0, 200),
+        accion: sol.accion, regla, fin, error: validar ? 'Respuesta fuera del contrato' : errorDiagnostico(error, { secretos: cfg.apiKey, stack: false, largo: 200 }),
         tokens_entrada: usage?.prompt_tokens, tokens_salida: usage?.completion_tokens });
       if (reintenta) { nota = notaReintento(error); continue; }
       // El segundo intento falló, pero el primero dejó un resultado con avisos: se entrega ese, con sus avisos.
@@ -167,7 +168,7 @@ export function createHandler(cfg, fetchImpl = globalThis.fetch) {
       const r = await ejecutarAccion(sol, cfg, fetchImpl, bit);
       return json(res, r.status, r.cuerpo);
     } catch (error) {
-      bit.escribir({ tipo: 'error_servidor', nivel: 'error', ruta, error: String(error.stack || error.message).slice(0, 800) });
+      bit.escribir({ tipo: 'error_servidor', nivel: 'error', ruta, error: errorDiagnostico(error, { secretos: cfg.apiKey, largo: 800 }) });
       if (!res.headersSent) res.writeHead(500);
       res.end();
     }
@@ -177,7 +178,15 @@ export function createHandler(cfg, fetchImpl = globalThis.fetch) {
 }
 
 if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
-  const cfg = getConfig();
+  let entorno;
+  try { entorno = cargarEntorno(); }
+  catch (error) { console.error(error.message + '. Revisa que el archivo no esté abierto en otro programa ni bloqueado.'); process.exit(1); }
+  const cfg = getConfig(entorno);
+  if (entorno.sinKeyPorProveedor) {
+    console.error('El .env de esta carpeta apunta a otro proveedor que el de Yupana para Excel, así que no uso la key de Excel.\n' +
+      'Pon LLM_API_KEY en el .env de esta carpeta, o borra LLM_BASE_URL para usar el mismo proveedor que Excel.');
+    process.exit(1);
+  }
   if (!cfg.baseUrl || !cfg.model || !cfg.apiKey) {
     console.error('Falta la configuración del proveedor. Si ya usas Yupana para Excel (carpeta glm-excel), su .env basta.\n' +
       'Si no, copia .env.example como .env y completa LLM_BASE_URL, LLM_MODEL y LLM_API_KEY.');
