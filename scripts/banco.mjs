@@ -10,7 +10,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { ejecutarAccion, getConfig, cargarEntorno, VERSION } from '../server.mjs';
-import { leerSolicitud, cifras } from '../acciones.mjs';
+import { leerSolicitud, cifras, numeros } from '../acciones.mjs';
 import { crearBitacora, fechaLocal } from '../bitacora.mjs';
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
@@ -23,7 +23,6 @@ export function cargarCasos(dir = DIR_BANCO) {
 }
 
 const palabras = t => (String(t).match(/\S+/g) || []).length;
-const raiz = c => c.replace(/0+$/, '') || '0';
 // Texto visible del resultado, para revisar menciones, cifras y prohibiciones.
 export function textoResultado(cuerpo) {
   if (cuerpo.bloques) return cuerpo.bloques.map(b => b.texto).join('\n');
@@ -39,8 +38,10 @@ export function evaluar(caso, status, cuerpo) {
   const fallas = [];
   const t = textoResultado(cuerpo);
   if (e.sinAvisos && cuerpo.avisos?.length) fallas.push('avisos: ' + cuerpo.avisos.map(a => a.tipo + (a.cifras ? ' ' + a.cifras.join(',') : '')).join('; '));
-  const hay = new Set(cifras(t).map(raiz));
-  for (const c of e.cifras || []) if (!cifras(c).every(d => hay.has(raiz(d)))) fallas.push('falta la cifra ' + c);
+  // Por valor: «1,2 millones» cumple «1.200.000», pero «25» no cumple «2,500». Una expectativa sin escala («4,8»)
+  // también se cumple con la cifra escrita con su escala («4,8 millones»).
+  const hay = new Set(numeros(t).flatMap(n => [n.valor, n.base]));
+  for (const c of e.cifras || []) if (!numeros(c).every(n => hay.has(n.valor))) fallas.push('falta la cifra ' + c);
   if (e.sinCifras && cifras(t).length) fallas.push('trae cifras que nadie dio: ' + cifras(t).join(', '));
   for (const [tipo, [min, max]] of Object.entries(e.tipos || {})) {
     const n = (cuerpo.bloques || []).filter(b => b.tipo === tipo).length;
@@ -52,7 +53,7 @@ export function evaluar(caso, status, cuerpo) {
   for (const m of e.mencion || []) if (!re(m).test(t)) fallas.push('no menciona ' + m);
   for (const p of e.prohibido || []) {
     const r = re(p);
-    if (/^\d+(?:,\d+)?$/.test(p) ? hay.has(raiz(cifras(p)[0])) : r.test(t)) fallas.push('trae lo prohibido: ' + p);
+    if (/^\d+(?:,\d+)?$/.test(p) ? hay.has(numeros(p)[0].valor) : r.test(t)) fallas.push('trae lo prohibido: ' + p);
   }
   if (cuerpo.sugerencias) {
     const s = cuerpo.sugerencias;

@@ -113,7 +113,7 @@ test('reescribir: si pierde una cifra reintenta con una nota; si la recupera no 
     assert.equal(r.json.texto, 'Las ventas crecieron 8 % y llegaron a S/ 1,2 millones.');
     assert.deepEqual(r.json.avisos, []);
     assert.equal(prov.llamadas.length, 2);
-    assert.match(prov.llamadas[1].cuerpo.messages[0].content, /Omitiste o cambiaste estas cifras del original: 8, 12/);
+    assert.match(prov.llamadas[1].cuerpo.messages[0].content, /Omitiste o cambiaste estas cifras del original: 8; 1,2 millones/);
     assert.match(prov.llamadas[0].cuerpo.messages[1].content, /ejecutivo|primero la conclusión/);
   } finally { x.cerrar(); }
 });
@@ -172,6 +172,34 @@ test('errores del proveedor: HTTP 401 se informa tal cual y sin reintento', asyn
     assert.equal(prov.llamadas.length, 1);
     assert.equal(x.bit.consultar({ nivel: 'error' })[0].status, 401);
   } finally { x.cerrar(); }
+});
+
+test('errores del proveedor: 429 y 5xx se reintentan con espera y el pedido sigue', async () => {
+  const esperas = [];
+  const prov = proveedor({ status: 429, json: { error: 'rate' } }, { status: 503, json: { error: 'caído' } }, respuesta({ bloques: [{ tipo: 'parrafo', texto: 'Listo.' }] }));
+  const x = await servidor({ ...CFG, esperar: async ms => { esperas.push(ms); } }, prov);
+  try {
+    const r = await x.accion({ accion: 'redactar', pedido: 'hola' });
+    assert.equal(r.status, 200);
+    assert.equal(r.json.bloques[0].texto, 'Listo.');
+    assert.equal(prov.llamadas.length, 3);
+    assert.deepEqual(esperas, [1000, 3000]);
+    assert.equal(x.bit.consultar({ tipo: 'reintento_proveedor' }).length, 2);
+  } finally { x.cerrar(); }
+});
+
+test('errores del proveedor: respeta Retry-After (hasta 20 s) y se rinde tras tres intentos', async () => {
+  const { pedirConReintento } = await import('../server.mjs');
+  const esperas = [];
+  let n = 0;
+  const r = await pedirConReintento(async () => { n++; return { status: 429, headers: { get: h => h === 'retry-after' ? '90' : null } }; }, { esperar: async ms => { esperas.push(ms); } });
+  assert.equal(r.status, 429); assert.equal(n, 3); assert.deepEqual(esperas, [20000, 20000]);
+  n = 0;
+  await assert.rejects(pedirConReintento(async () => { n++; const e = Error('fetch failed'); throw e; }, { esperar: async () => {} }), /fetch failed/);
+  assert.equal(n, 3);
+  n = 0;
+  await assert.rejects(pedirConReintento(async () => { n++; const e = Error('se acabó el tiempo'); e.name = 'TimeoutError'; throw e; }, { esperar: async () => {} }));
+  assert.equal(n, 1, 'un tiempo de espera agotado no se repite');
 });
 
 test('solicitudes inválidas, sin configuración o demasiado grandes se rechazan con un mensaje útil', async () => {

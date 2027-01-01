@@ -91,6 +91,27 @@ async function leerCuerpo(req, max) {
   return input;
 }
 
+// Reintento ante límites y caídas del proveedor: 429 y 5xx, o un fallo de red, se reintentan hasta 2 veces más,
+// esperando lo que pida Retry-After (máximo 20 s) o 1 s y luego 3 s. Un 4xx distinto de 429 no se reintenta: no se arregla solo.
+// (Irá a core/ en la etapa 2; hoy es igual en los tres servidores.)
+export const REINTENTABLES = new Set([429, 500, 502, 503, 504]);
+export async function pedirConReintento(pedir, { esperar = ms => new Promise(r => setTimeout(r, ms)), intentos = 3, alReintentar } = {}) {
+  for (let i = 1; ; i++) {
+    let r;
+    try { r = await pedir(); }
+    catch (error) {
+      if (i >= intentos || error?.name === 'AbortError' || error?.name === 'TimeoutError') throw error;
+      if (alReintentar) alReintentar({ intento: i, motivo: 'red' });
+      await esperar(i === 1 ? 1000 : 3000);
+      continue;
+    }
+    if (!REINTENTABLES.has(r.status) || i >= intentos) return r;
+    const pide = Number(r.headers?.get?.('retry-after'));
+    if (alReintentar) alReintentar({ intento: i, motivo: 'http ' + r.status });
+    await esperar(Number.isFinite(pide) && pide > 0 ? Math.min(pide, 20) * 1000 : i === 1 ? 1000 : 3000);
+  }
+}
+
 // Llama al proveedor con dos intentos: el segundo recibe una nota con lo que falló (formato o cifras) y el
 // doble de espacio si la respuesta se cortó. Devuelve { status, cuerpo } para responder al panel.
 export async function ejecutarAccion(sol, cfg, fetchImpl, bit) {
@@ -103,11 +124,11 @@ export async function ejecutarAccion(sol, cfg, fetchImpl, bit) {
     try {
       const cuerpo = { model: cfg.model, messages: mensajes(sol, nota), max_tokens: limite };
       if (Number.isFinite(cfg.temperatura)) cuerpo.temperature = cfg.temperatura;
-      const response = await fetchImpl(cfg.baseUrl + '/chat/completions', {
+      const response = await pedirConReintento(() => fetchImpl(cfg.baseUrl + '/chat/completions', {
         method: 'POST', signal: AbortSignal.timeout(180000),
         headers: { Authorization: 'Bearer ' + cfg.apiKey, 'Content-Type': 'application/json' },
         body: JSON.stringify(cuerpo),
-      });
+      }), { esperar: cfg.esperar, alReintentar: x => bit.escribir({ tipo: 'reintento_proveedor', nivel: 'aviso', accion: sol.accion, intento: x.intento, motivo: x.motivo }) });
       status = response.status;
       if (!response.ok) throw Error(`El proveedor respondió con HTTP ${status}.`);
       validar = true;

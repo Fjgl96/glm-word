@@ -191,7 +191,7 @@ function mostrarAvisos(avisos) {
   for (const a of avisos || []) {
     const p = document.createElement('p');
     p.className = 'aviso';
-    p.textContent = a.mensaje + (a.cifras && a.cifras.length ? ' (' + a.cifras.join(', ') + ')' : '');
+    p.textContent = a.mensaje + (a.cifras && a.cifras.length ? ' (' + a.cifras.join('; ') + ')' : '');
     caja.appendChild(p);
   }
 }

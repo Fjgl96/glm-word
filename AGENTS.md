@@ -30,7 +30,9 @@ El modelo devuelve solo JSON. Cualquier cambio de contrato va en `acciones.mjs` 
 | revisar | `{sugerencias:[{original, sugerencia, tipo, motivo}]}` | `original` está tal cual en el texto, en una línea y con 255 caracteres o menos (límite de la búsqueda de Word), sin repetir, y la sugerencia conserva sus cifras; las demás se descartan |
 | preguntar | `{respuesta, citas}` | cada cita está tal cual en el documento; cifras de la respuesta que el documento no tiene (aviso) |
 
-El servidor reintenta una vez cuando el JSON no cumple, cuando la respuesta se cortó (con el doble de salida) o cuando hay avisos de cifras (con una nota que dice cuáles). Si el segundo intento falla, entrega el primero con sus avisos.
+Las cifras se comparan por valor, con su formato regional y su escala (`numeros` en `acciones.mjs`): «1,2 millones» y «1.200.000» son la misma cifra; «2,500» y «25», o «10 %» y «1 %», no.
+
+Si el proveedor responde 429 o 5xx, o falla la red, `pedirConReintento` espera (Retry-After, hasta 20 s) y vuelve a intentar hasta dos veces más. El servidor reintenta una vez cuando el JSON no cumple, cuando la respuesta se cortó (con el doble de salida) o cuando hay avisos de cifras (con una nota que dice cuáles). Si el segundo intento falla, entrega el primero con sus avisos.
 
 ## Comandos
 | Comando | Para qué |
@@ -49,6 +51,7 @@ El servidor reintenta una vez cuando el JSON no cumple, cuando la respuesta se c
 |---|---|---|
 | `inicio` | servidor | puerto, proveedor, modelo, node, fuente_key (`propio` o `glm-excel`, nunca la key) |
 | `llamada_modelo` | servidor | accion, modelo, ms, status, ok, intento, tokens_entrada, tokens_salida, fin, caracteres_texto, avisos (tipos), regla si falló |
+| `reintento_proveedor` | servidor | accion, intento, motivo (`http 429`, `http 503`, `red`…): el proveedor limitó o falló y se reintentó con espera |
 | `bloqueado` | servidor | ruta y origen del pedido rechazado (`de_prueba` si lo provocó una prueba) |
 | `panel_abierto` | panel | host, plataforma, version_office, word_api_1_3, word_api_1_4 |
 | `accion` | panel | accion, alcance, ok, ms, caracteres, avisos, cancelado, error |

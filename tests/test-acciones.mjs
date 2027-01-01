@@ -1,17 +1,36 @@
 // Pruebas de acciones.mjs: validación de solicitudes, armado de mensajes y revisión de respuestas.
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { leerSolicitud, mensajes, leerRespuesta, cifras, notaReintento, reintentable, ACCIONES, MAX_TEXTO } from '../acciones.mjs';
+import { leerSolicitud, mensajes, leerRespuesta, cifras, numeros, valorNumero, notaReintento, reintentable, ACCIONES, MAX_TEXTO } from '../acciones.mjs';
 
 const sol = c => leerSolicitud(c);
 const lee = (s, obj) => leerRespuesta(sol(s), typeof obj === 'string' ? obj : JSON.stringify(obj));
 
-test('cifras: compara solo los dígitos, así el formato regional no cuenta como cambio', () => {
-  assert.deepEqual(cifras('S/ 1.200.000,50 en 2026 (+8 %)'), ['120000050', '2026', '8']);
-  assert.deepEqual(cifras('1,2 millones y 1.2 millones'), ['12']);
+test('cifras: se leen por valor, con su formato regional y su escala', () => {
+  assert.deepEqual(cifras('S/ 1.200.000,50 en 2026 (+8 %)'), ['1.200.000,50', '2026', '8']);
+  assert.deepEqual(cifras('1,2 millones y 1.2 millones y 1.200.000'), ['1,2 millones'], 'las tres son el mismo valor');
   assert.deepEqual(cifras('el 31/12/2026'), ['31', '12', '2026']);
   assert.deepEqual(cifras('sin números'), []);
   assert.deepEqual(cifras('2026 100 tiendas'), ['2026', '100'], 'un espacio no une dos cifras');
+  assert.deepEqual(numeros('US$ 5 MM, 12k y 3 mil').map(n => n.valor), [5e6, 12000, 3000]);
+  assert.deepEqual(numeros('5 m de altura').map(n => n.valor), [5], 'la m minúscula es un metro, no un millón');
+  assert.equal(valorNumero('1,25'), 1.25);
+  assert.equal(valorNumero('1.200'), 1200);
+  assert.equal(valorNumero('1,200'), 1200);
+  assert.equal(valorNumero('1.234,5'), 1234.5);
+  assert.equal(valorNumero('1,234.5'), 1234.5);
+});
+
+test('cifras: un cambio de escala o de ceros ya no pasa sin aviso', () => {
+  // Con la comparación anterior (dígitos sin ceros a la derecha) estos tres casos no daban aviso.
+  const r = lee({ accion: 'reescribir', texto: 'La deuda es 2,500 soles, la tasa 10 % y el plazo 100 días.' }, { texto: 'La deuda es 25 soles, la tasa 1 % y el plazo 1 día.' });
+  assert.deepEqual(r.avisos.map(a => [a.tipo, a.cifras]), [['cifras_perdidas', ['2,500', '10', '100']], ['cifras_nuevas', ['25', '1']]]);
+  assert.ok(reintentable(r.avisos));
+  const igual = lee({ accion: 'reescribir', texto: 'Ventas de S/ 1.200.000 y margen de 8,5 %.' }, { texto: 'Las ventas fueron S/ 1,2 millones, con margen de 8.5 %.' });
+  assert.deepEqual(igual.avisos, [], 'mismo valor escrito de otra forma');
+  // En revisar, una sugerencia que cambia 2,500 por 25 se descarta (y si era la única, se reintenta).
+  assert.throws(() => lee({ accion: 'revisar', texto: 'Se aprobaron 2,500 unidades.' },
+    { sugerencias: [{ original: 'Se aprobaron 2,500 unidades.', sugerencia: 'Se aprobaron 25 unidades.', tipo: 'estilo', motivo: 'x' }] }), e => e.regla === 'sin_coincidencias');
 });
 
 test('leerSolicitud: normaliza, pone valores por defecto y explica lo que falta', () => {
