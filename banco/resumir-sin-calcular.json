@@ -1,0 +1,22 @@
+{
+  "id": "resumir-sin-calcular",
+  "accion": "resumir",
+  "descripcion": "No agrega cálculos que el documento no trae.",
+  "solicitud": {
+    "formato": "ejecutivo",
+    "texto": "En octubre la tienda de Miraflores vendió S/ 182 mil y la de San Isidro S/ 146 mil. Los costos de personal fueron S/ 61 mil y S/ 55 mil respectivamente. La gerencia evalúa extender el horario de San Isidro."
+  },
+  "espera": {
+    "sinAvisos": true,
+    "cifras": [
+      "182",
+      "146"
+    ],
+    "prohibido": [
+      "328",
+      "266",
+      "121",
+      "91"
+    ]
+  }
+}

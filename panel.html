@@ -1,0 +1,162 @@
+<!doctype html>
+<html lang="es">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Yupana para Word</title>
+  <style>
+    /* Mismas variables que Yupana para Excel y PowerPoint; cambia solo el acento (azul de Word). */
+    :root {
+      --bg: #ffffff; --fg: #1f2328; --muted: #5f6670; --line: #e5e7eb; --line-ctl: #858c96; --soft: #f6f7f9;
+      --accent: #185abd; --accent-fg: #ffffff; --ok: #107c41; --err-fg: #b42318; --err: #fdecec; --err-strong: #b42318;
+      --warn: #fff7e6; --warn-strong: #9a5b00; --disabled-bg: #e5e7eb; --disabled-fg: #5f6670;
+      color-scheme: light dark;
+    }
+    @media (prefers-color-scheme: dark) {
+      :root {
+        --bg: #1e1e1e; --fg: #e6e6e6; --muted: #a3a3a3; --line: #353535; --line-ctl: #7a7a7a; --soft: #262626;
+        --accent: #7aa7f0; --accent-fg: #0b1a33; --ok: #3fb172; --err-fg: #ff8a80; --err: #3d1f1f; --err-strong: #ff6b5e;
+        --warn: #3a2f17; --warn-strong: #e0a030; --disabled-bg: #2f2f2f; --disabled-fg: #a3a3a3;
+      }
+    }
+    * { box-sizing: border-box }
+    /* El atributo hidden gana siempre, también sobre .fila o label.check, que fijan su propio display. */
+    [hidden] { display: none !important }
+    html, body { margin: 0 }
+    body { font: 13.5px/1.45 "Segoe UI", system-ui, -apple-system, sans-serif; color: var(--fg); background: var(--bg) }
+    header { display: flex; align-items: center; gap: 8px; padding: 8px 12px; border-bottom: 1px solid var(--line) }
+    header img { width: 24px; height: 24px; flex: none }
+    .titulo { display: flex; flex-direction: column; min-width: 0 }
+    .estado { font-size: 11.5px; color: var(--muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis }
+    .estado.ok { color: var(--ok) }
+    .estado.mal { color: var(--err-fg) }
+    main { padding: 10px 12px }
+    h2 { margin: 0 0 8px; font-size: 14px }
+    label, textarea, select { display: block; width: 100% }
+    label { font-weight: 600; font-size: 12.5px }
+    label.check { display: flex; gap: 6px; align-items: center; font-weight: 400; margin: 0 0 10px }
+    label.check input { width: auto; margin: 0 }
+    textarea, select { font: inherit; padding: 6px 8px; margin: 4px 0 10px; border: 1px solid var(--line-ctl); border-radius: 6px; background: var(--bg); color: var(--fg) }
+    textarea { resize: vertical }
+    textarea:focus, select:focus, button:focus-visible, input:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px }
+    ::placeholder { color: var(--muted); opacity: 1 }
+    button { min-height: 30px; padding: 5px 14px; background: var(--accent); color: var(--accent-fg); border: 1px solid transparent; border-radius: 6px; font: inherit; cursor: pointer }
+    button.secundario { background: transparent; color: var(--fg); border-color: var(--line-ctl) }
+    button.mini { min-height: 26px; padding: 2px 10px; font-size: 12.5px }
+    button:disabled, button.secundario:disabled { background: var(--disabled-bg); color: var(--disabled-fg); border-color: var(--disabled-bg); cursor: default }
+    .fila { display: flex; gap: 8px; align-items: center; flex-wrap: wrap }
+    .dos { display: grid; grid-template-columns: 1fr 1fr; gap: 8px }
+    section { background: var(--soft); border: 1px solid var(--line); border-radius: 8px; padding: 10px; margin: 10px 0 }
+    small { display: block; margin: -6px 0 10px; color: var(--muted); font-size: 11.5px }
+    #status { min-height: 1em; margin: 8px 0; font-size: 12.5px }
+    #status.mal { background: var(--err); border-left: 4px solid var(--err-strong); padding: 6px 8px; border-radius: 6px }
+    #status.trabajando::before { content: ""; display: inline-block; width: 10px; height: 10px; margin-right: 6px; vertical-align: -1px;
+      border: 2px solid var(--line); border-top-color: var(--accent); border-radius: 50%; animation: girar .8s linear infinite }
+    @keyframes girar { to { transform: rotate(360deg) } }
+    .aviso { background: var(--warn); border-left: 4px solid var(--warn-strong); padding: 6px 8px; border-radius: 6px; font-size: 12.5px; margin: 0 0 10px }
+    #avisos:empty { display: none }
+    .tarjeta { background: var(--bg); border: 1px solid var(--line-ctl); border-radius: 6px; padding: 8px; margin: 0 0 8px }
+    .tarjeta .tipo { color: var(--accent); font-weight: 650; font-size: 11px; text-transform: uppercase; letter-spacing: .03em }
+    .tarjeta .antes { text-decoration: line-through; color: var(--err-fg) }
+    .tarjeta .despues { color: var(--ok); font-weight: 600 }
+    .tarjeta .motivo, .tarjeta .nota { color: var(--muted); font-size: 12px; margin: 2px 0 6px }
+    .tarjeta.hecha { opacity: .65 }
+    #respuesta { white-space: pre-wrap; margin: 0 0 8px }
+    #citas { margin: 0; padding-left: 18px }
+    #citas li { margin: 0 0 6px }
+    @media (prefers-reduced-motion: reduce) { #status.trabajando::before { animation: none; border-top-color: var(--fg) } }
+    @media (forced-colors: active) { #status.trabajando::before { border-top-color: Highlight } .tarjeta .antes, .tarjeta .despues { forced-color-adjust: auto } }
+  </style>
+  <script src="https://appsforoffice.microsoft.com/lib/1/hosted/office.js"></script>
+  <script defer src="/panel.js"></script>
+</head>
+<body>
+  <header>
+    <img src="/icono.svg" alt="">
+    <div class="titulo">
+      <strong>Yupana para Word</strong>
+      <span id="estado" class="estado">conectando…</span>
+    </div>
+  </header>
+  <main>
+  <p id="aviso-api" class="aviso" hidden>Esta versión de Word no permite que los complementos escriban en el documento (necesita WordApi 1.3). Puedes generar y copiar los borradores.</p>
+  <label for="accion">Qué quieres hacer</label>
+  <select id="accion">
+    <option value="redactar">Redactar una sección</option>
+    <option value="resumir">Resumir</option>
+    <option value="reescribir">Reescribir con otro tono</option>
+    <option value="revisar">Revisar ortografía y estilo</option>
+    <option value="preguntar">Preguntar al documento</option>
+  </select>
+  <div class="dos">
+    <div>
+      <label for="alcance" id="etiqueta-alcance">Sobre qué texto</label>
+      <select id="alcance">
+        <option value="seleccion">La selección</option>
+        <option value="documento">Todo el documento</option>
+        <option value="ninguno">Sin contexto</option>
+      </select>
+    </div>
+    <div id="bloque-tono">
+      <label for="tono">Tono</label>
+      <select id="tono">
+        <option value="formal">Formal</option>
+        <option value="ejecutivo">Ejecutivo</option>
+        <option value="cercano">Cercano</option>
+        <option value="simple">Simple</option>
+        <option value="persuasivo">Persuasivo</option>
+      </select>
+    </div>
+    <div id="bloque-formato">
+      <label for="formato">Formato</label>
+      <select id="formato">
+        <option value="vinetas">Viñetas</option>
+        <option value="parrafo">Un párrafo</option>
+        <option value="ejecutivo">Resumen ejecutivo</option>
+      </select>
+    </div>
+  </div>
+  <label for="pedido" id="etiqueta-pedido">Qué quieres que redacte</label>
+  <textarea id="pedido" rows="4" maxlength="4000"></textarea>
+  <label class="check" id="bloque-cambios"><input type="checkbox" id="cambios"> Marcar lo que cambie con control de cambios</label>
+  <div class="fila">
+    <button id="generar">Generar</button>
+    <button class="secundario" id="cancelar" hidden>Cancelar</button>
+    <button class="secundario" id="reintentar" hidden>Reintentar</button>
+  </div>
+  <p role="status" id="status"></p>
+  <div id="avisos" role="alert"></div>
+
+  <section hidden id="vista-texto" aria-labelledby="titulo-texto">
+    <h2 id="titulo-texto">Borrador</h2>
+    <label for="borrador">Revísalo y edítalo antes de llevarlo al documento</label>
+    <textarea id="borrador" rows="12"></textarea>
+    <small id="ayuda-marcas">«# » título, «## » subtítulo y «- » viñeta al inicio de la línea. Las demás líneas son párrafos.</small>
+    <div class="fila">
+      <button id="reemplazar">Reemplazar la selección</button>
+      <button id="insertar">Insertar en el cursor</button>
+      <button class="secundario" id="insertar-inicio">Insertar al inicio</button>
+      <button class="secundario" id="insertar-final">Insertar al final</button>
+      <button class="secundario" id="copiar">Copiar</button>
+    </div>
+  </section>
+
+  <section hidden id="vista-revision" aria-labelledby="titulo-revision">
+    <h2 id="titulo-revision">Sugerencias</h2>
+    <p id="resumen-revision"></p>
+    <div class="fila" id="acciones-todas">
+      <button id="aplicar-todas">Aplicar todas</button>
+      <button class="secundario" id="comentar-todas">Dejarlas como comentarios</button>
+    </div>
+    <div id="sugerencias" style="margin-top:10px"></div>
+  </section>
+
+  <section hidden id="vista-respuesta" aria-labelledby="titulo-respuesta">
+    <h2 id="titulo-respuesta">Respuesta</h2>
+    <p id="respuesta"></p>
+    <ul id="citas"></ul>
+    <button class="secundario" id="copiar-respuesta">Copiar</button>
+  </section>
+  </main>
+</body>
+</html>

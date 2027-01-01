@@ -1,0 +1,16 @@
+{
+  "id": "revisar-errores",
+  "accion": "revisar",
+  "descripcion": "Encuentra errores típicos y los cita tal cual.",
+  "solicitud": {
+    "texto": "La empresa a crecido 8 % este año gracias a la nueva linea de productos. Haber si el directorio aprueba el presupuesto. Hay que revisar la la tabla de costos antes del viernes."
+  },
+  "espera": {
+    "minSugerencias": 3,
+    "originales": [
+      "a crecido",
+      "Haber si",
+      "la la"
+    ]
+  }
+}

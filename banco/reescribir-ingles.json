@@ -1,0 +1,20 @@
+{
+  "id": "reescribir-ingles",
+  "accion": "reescribir",
+  "descripcion": "Indicación adicional: traducir al inglés con las cifras.",
+  "solicitud": {
+    "tono": "formal",
+    "pedido": "En inglés.",
+    "texto": "La reunión con el banco se movió al jueves 8 de enero. Llevaremos el flujo de caja a 13 semanas y la propuesta de línea de S/ 2 millones."
+  },
+  "espera": {
+    "cifras": [
+      "8",
+      "13",
+      "2"
+    ],
+    "mencion": [
+      "(?i)\\b(the|meeting|bank)\\b"
+    ]
+  }
+}

@@ -1,0 +1,17 @@
+{
+  "id": "redactar-variante-extension",
+  "accion": "redactar",
+  "descripcion": "Cumple una extensión pedida con otras palabras.",
+  "solicitud": {
+    "pedido": "Necesito una introducción breve, de un solo párrafo, para un manual de procedimientos de caja chica."
+  },
+  "espera": {
+    "tipos": {
+      "parrafo": [
+        1,
+        1
+      ]
+    },
+    "maxPalabras": 140
+  }
+}

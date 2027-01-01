@@ -1,0 +1,13 @@
+{
+  "id": "redactar-correo-cobranza",
+  "accion": "redactar",
+  "descripcion": "Texto amable de cobranza sin inventar montos ni fechas.",
+  "solicitud": {
+    "pedido": "Escribe un párrafo amable para recordarle a un cliente que tiene una factura vencida y pedirle que confirme la fecha de pago. No tengo el monto a mano."
+  },
+  "espera": {
+    "sinAvisos": true,
+    "sinCifras": true,
+    "maxPalabras": 150
+  }
+}

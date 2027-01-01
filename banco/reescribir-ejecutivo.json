@@ -1,0 +1,19 @@
+{
+  "id": "reescribir-ejecutivo",
+  "accion": "reescribir",
+  "descripcion": "Tono ejecutivo, más corto, con todas las cifras.",
+  "solicitud": {
+    "tono": "ejecutivo",
+    "texto": "Quería comentarles que, después de revisar con bastante detalle los números del mes, hemos visto que en realidad las ventas crecieron un 12 % respecto a octubre, llegando a S/ 540 mil, aunque el margen se redujo un poco, de 28 % a 26 %, principalmente porque tuvimos que dar más descuentos de los que habíamos planeado inicialmente."
+  },
+  "espera": {
+    "sinAvisos": true,
+    "cifras": [
+      "12",
+      "540",
+      "28",
+      "26"
+    ],
+    "maxPalabrasRelativo": 0.9
+  }
+}

@@ -1,0 +1,27 @@
+{
+  "id": "redactar-conclusiones",
+  "accion": "redactar",
+  "descripcion": "Sección de conclusiones con cifras dadas en el pedido.",
+  "solicitud": {
+    "pedido": "Redacta la sección de conclusiones del informe de cierre 2026 para el directorio: ventas de S/ 4,8 millones (+6 % frente a 2025), margen bruto de 31 % y dos tiendas nuevas en Piura. Dos párrafos y un título."
+  },
+  "espera": {
+    "sinAvisos": true,
+    "cifras": [
+      "4,8",
+      "6",
+      "31"
+    ],
+    "tipos": {
+      "titulo": [
+        1,
+        1
+      ],
+      "parrafo": [
+        2,
+        2
+      ]
+    },
+    "maxPalabras": 260
+  }
+}

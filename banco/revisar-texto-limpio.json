@@ -1,0 +1,15 @@
+{
+  "id": "revisar-texto-limpio",
+  "accion": "revisar",
+  "descripcion": "Un texto correcto no recibe correcciones de ortografía inventadas.",
+  "solicitud": {
+    "pedido": "Solo errores, sin cambios de estilo.",
+    "texto": "El informe de diciembre muestra que las ventas crecieron 5 % y que la caja cerró en S/ 800 mil. El directorio revisará el presupuesto el próximo lunes."
+  },
+  "espera": {
+    "maxSugerencias": 1,
+    "sinTipos": [
+      "ortografia"
+    ]
+  }
+}

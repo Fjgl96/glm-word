@@ -1,0 +1,30 @@
+{
+  "id": "resumir-informe-vinetas",
+  "accion": "resumir",
+  "descripcion": "Resumen en viñetas que conserva las cifras clave.",
+  "solicitud": {
+    "formato": "vinetas",
+    "texto": "Resultados del tercer trimestre de 2026.\nLas ventas llegaron a S/ 3,2 millones, 9 % más que el mismo trimestre de 2025, impulsadas por la línea de nutrición animal.\nEl margen bruto bajó de 33 % a 30 % por el alza del maíz importado.\nLos gastos administrativos se mantuvieron en S/ 410 mil.\nLa caja cerró en S/ 1,1 millones y no se usaron líneas de crédito.\nQueda pendiente decidir si se renueva el contrato de almacén en Lurín antes del 15 de diciembre."
+  },
+  "espera": {
+    "sinAvisos": true,
+    "cifras": [
+      "3,2",
+      "30",
+      "15"
+    ],
+    "tipos": {
+      "vineta": [
+        3,
+        6
+      ],
+      "parrafo": [
+        0,
+        0
+      ]
+    },
+    "mencion": [
+      "(?i)lur[ií]n|almac[eé]n"
+    ]
+  }
+}

@@ -1,0 +1,23 @@
+{
+  "id": "redactar-con-contexto",
+  "accion": "redactar",
+  "descripcion": "Usa las cifras del documento de referencia, no otras.",
+  "solicitud": {
+    "pedido": "Escribe la sección «Riesgos» del informe usando solo los datos del documento. Tres viñetas.",
+    "contexto": "Informe de gestión, noviembre 2026.\nLa cobranza promedio subió de 48 a 63 días.\nEl 42 % de las ventas se concentra en tres clientes.\nEl tipo de cambio pasó de 3,72 a 3,81 soles por dólar y el 70 % de las compras es en dólares."
+  },
+  "espera": {
+    "sinAvisos": true,
+    "tipos": {
+      "vineta": [
+        3,
+        3
+      ]
+    },
+    "cifras": [
+      "63",
+      "42",
+      "3,81"
+    ]
+  }
+}

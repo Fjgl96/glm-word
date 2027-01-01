@@ -1,0 +1,26 @@
+{
+  "id": "resumir-parrafo",
+  "accion": "resumir",
+  "descripcion": "Formato de un solo párrafo.",
+  "solicitud": {
+    "formato": "parrafo",
+    "texto": "El comité revisó tres propuestas de software contable. La opción A cuesta S/ 18 mil al año y se implementa en seis semanas. La opción B cuesta S/ 25 mil pero incluye planillas. La opción C es gratuita y de código abierto, pero requiere un técnico propio. El comité recomienda la opción B por el ahorro de horas en planillas."
+  },
+  "espera": {
+    "sinAvisos": true,
+    "tipos": {
+      "parrafo": [
+        1,
+        1
+      ],
+      "vineta": [
+        0,
+        0
+      ]
+    },
+    "mencion": [
+      "(?i)opci[oó]n b|\\bB\\b"
+    ],
+    "maxPalabras": 110
+  }
+}

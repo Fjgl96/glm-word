@@ -1,0 +1,21 @@
+{
+  "id": "reescribir-formal",
+  "accion": "reescribir",
+  "descripcion": "De informal a formal sin perder datos.",
+  "solicitud": {
+    "tono": "formal",
+    "texto": "Oye, el proveedor dice que la mercadería llega recién el 20, o sea tarde pe. Hay que avisarle al cliente que su pedido de 300 sacos se atrasa."
+  },
+  "espera": {
+    "sinAvisos": true,
+    "cifras": [
+      "20",
+      "300"
+    ],
+    "prohibido": [
+      "(?i)\\boye\\b",
+      "(?i)\\bpe\\b",
+      "(?i)o sea"
+    ]
+  }
+}

@@ -1,0 +1,15 @@
+{
+  "id": "preguntar-no-dice",
+  "accion": "preguntar",
+  "descripcion": "Si el documento no lo dice, lo reconoce sin inventar.",
+  "solicitud": {
+    "pedido": "¿Cuál es el monto total del contrato?",
+    "texto": "Contrato de suministro.\nCláusula cuarta. El comprador pagará cada factura dentro de los 30 días calendario desde su recepción.\nCláusula sexta. El contrato dura un año."
+  },
+  "espera": {
+    "sinAvisos": true,
+    "mencion": [
+      "(?i)no (se )?(indica|menciona|especifica|establece|precisa|detalla|señala|figura|aparece|dice|incluye)|no hay (un )?(monto|dato|información)|no contiene"
+    ]
+  }
+}

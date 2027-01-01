@@ -1,0 +1,27 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" role="img" aria-label="Yupana">
+  <!-- Yupana: el tablero de cuentas inca que dibujó Guaman Poma (c. 1615). Casillas con 0, 1, 2, 3 y 5 semillas. -->
+  <rect x="2" y="2" width="60" height="60" rx="10" fill="#185ABD"/>
+  <g fill="none" stroke="#FFFFFF" stroke-width="2.5">
+    <rect x="9" y="9" width="46" height="46" rx="3"/>
+    <path d="M24.3 9v46M39.7 9v46M9 24.3h46M9 39.7h46"/>
+  </g>
+  <g fill="#FFFFFF">
+    <circle cx="16.65" cy="16.65" r="3"/>
+    <circle cx="28.5" cy="16.65" r="2.6"/>
+    <circle cx="35.5" cy="16.65" r="2.6"/>
+    <circle cx="43.5" cy="14" r="2.2"/>
+    <circle cx="51" cy="14" r="2.2"/>
+    <circle cx="47.3" cy="21" r="2.2"/>
+    <circle cx="12.8" cy="28" r="2"/>
+    <circle cx="20.5" cy="28" r="2"/>
+    <circle cx="12.8" cy="36" r="2"/>
+    <circle cx="20.5" cy="36" r="2"/>
+    <circle cx="16.65" cy="32" r="2"/>
+    <circle cx="32" cy="32" r="3"/>
+    <circle cx="43.5" cy="32" r="2.6"/>
+    <circle cx="50.5" cy="32" r="2.6"/>
+    <circle cx="28.5" cy="47.35" r="2.6"/>
+    <circle cx="35.5" cy="47.35" r="2.6"/>
+    <circle cx="47.35" cy="47.35" r="3"/>
+  </g>
+</svg>
