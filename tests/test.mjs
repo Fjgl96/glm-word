@@ -302,3 +302,12 @@ test('resumen de logs: cuenta acciones, reintentos, avisos y errores', async () 
   assert.equal(r.escrituras['sugerencia:aplicar'].ok, 1);
   assert.deepEqual(r.errores, ['1× accion: HTTP 401']);
 });
+
+test('un finish_reason inventado por el proveedor no llega a la bitácora', async () => {
+  const x = await servidor(CFG, proveedor(respuesta({ bloques: [{ tipo: 'parrafo', texto: 'Listo.' }] }, { choices: [{ message: { content: JSON.stringify({ bloques: [{ tipo: 'parrafo', texto: 'Listo.' }] }) }, finish_reason: 'marcador-confidencial-fin' }] })));
+  try {
+    assert.equal((await x.accion({ accion: 'redactar', pedido: 'Un párrafo' })).status, 200);
+    const todo = JSON.stringify(x.bit.consultar());
+    assert.ok(!todo.includes('marcador-confidencial-fin') && todo.includes('"fin":"otro"'), todo);
+  } finally { x.cerrar(); }
+});

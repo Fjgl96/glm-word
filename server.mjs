@@ -9,6 +9,7 @@ import { crearBitacora } from './bitacora.mjs';
 import { leerEnv, cargarEntorno as cargarEntornoCore } from './core/env-node.mjs';
 import { REINTENTABLES, pedirConReintento } from './core/reintento.mjs';
 import { errorDiagnostico } from './core/errores.mjs';
+import { normalizarFin } from './core/proveedor.mjs';
 import { leerSolicitud, mensajes, leerRespuesta, notaReintento, reintentable } from './acciones.mjs';
 
 const ROOT = dirname(fileURLToPath(import.meta.url));
@@ -91,7 +92,7 @@ export async function ejecutarAccion(sol, cfg, fetchImpl, bit) {
       validar = true;
       const j = await response.json();
       usage = j.usage;
-      fin = j.choices?.[0]?.finish_reason;
+      fin = normalizarFin(j.choices?.[0]?.finish_reason);   // a la bitácora solo van motivos conocidos
       if (fin === 'length') { const e = Error('La respuesta se cortó por el límite de salida.'); e.regla = 'cortada'; throw e; }
       const { resultado, avisos } = leerRespuesta(sol, j.choices?.[0]?.message?.content);
       bit.escribir({ tipo: 'llamada_modelo', modelo: cfg.model, ms: Date.now() - t0, status, ok: true, intento, accion: sol.accion,
