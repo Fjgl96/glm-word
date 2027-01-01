@@ -14,10 +14,11 @@ Clónalo en la carpeta de al lado de glm-excel (`../glm-excel`): así usa su `.e
 | `panel.html`, `panel.js` | Panel: formulario → lectura de la selección o el documento → borrador o tarjetas → escritura con `Word.run` cuando la persona hace clic. |
 | `manifest.xml` | Manifiesto con el botón **Inicio > Yupana > Abrir Yupana** (apunta a `https://localhost:3012/`). |
 | `img/` | Ícono de la yupana en SVG y PNG (16, 32, 64 y 80 px). |
+| `core/` | **Copia de [yupana-core](https://github.com/Fjgl96/yupana-core)**: lectura de cifras, reintentos, `.env` y lo común de las cuatro apps. No se edita aquí: se cambia en yupana-core y se copia con `node scripts/sincronizar.mjs ../glm-word`. `tests/test-core.mjs` falla si alguien la edita a mano. |
 | `bitacora.mjs` | **Es el mismo archivo en glm-excel y glm-ppt.** Si lo cambias, copia el cambio a los tres. `tests/test-compartidos.mjs` lo comprueba cuando hay otro complemento al lado. |
 | `banco/*.json`, `scripts/banco.mjs` | Banco de casos con el modelo real y su evaluador. |
 | `scripts/prueba-real.mjs`, `scripts/resumen-logs.mjs` | Prueba con el servidor real y resumen de logs. |
-| `tests/` | `test.mjs` (servidor), `test-acciones.mjs`, `test-panel.mjs` (panel con `word-falso.mjs`), `test-banco.mjs` y `test-compartidos.mjs`. |
+| `tests/` | `test.mjs` (servidor), `test-acciones.mjs`, `test-panel.mjs` (panel con `word-falso.mjs`), `test-banco.mjs`, `test-compartidos.mjs` y `test-core.mjs`. |
 
 ## Contratos con el modelo
 El modelo devuelve solo JSON. Cualquier cambio de contrato va en `acciones.mjs` con su prueba.
@@ -30,7 +31,7 @@ El modelo devuelve solo JSON. Cualquier cambio de contrato va en `acciones.mjs` 
 | revisar | `{sugerencias:[{original, sugerencia, tipo, motivo}]}` | `original` está tal cual en el texto, en una línea y con 255 caracteres o menos (límite de la búsqueda de Word), sin repetir, y la sugerencia conserva sus cifras; las demás se descartan |
 | preguntar | `{respuesta, citas}` | cada cita está tal cual en el documento; cifras de la respuesta que el documento no tiene (aviso) |
 
-Las cifras se comparan por valor, con su formato regional y su escala (`numeros` en `acciones.mjs`): «1,2 millones» y «1.200.000» son la misma cifra; «2,500» y «25», o «10 %» y «1 %», no.
+Las cifras se comparan por valor, con su formato regional y su escala (`numeros`, que viene de `core/cifras.mjs`): «1,2 millones» y «1.200.000» son la misma cifra; «2,500» y «25», o «10 %» y «1 %», no.
 
 Si el proveedor responde 429 o 5xx, o falla la red, `pedirConReintento` espera (Retry-After, hasta 20 s) y vuelve a intentar hasta dos veces más. El servidor reintenta una vez cuando el JSON no cumple, cuando la respuesta se cortó (con el doble de salida) o cuando hay avisos de cifras (con una nota que dice cuáles). Si el segundo intento falla, entrega el primero con sus avisos.
 

@@ -6,6 +6,8 @@ import { homedir } from 'node:os';
 import { join, resolve, dirname } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { crearBitacora } from './bitacora.mjs';
+import { leerEnv, cargarEntorno as cargarEntornoCore } from './core/env-node.mjs';
+import { REINTENTABLES, pedirConReintento } from './core/reintento.mjs';
 import { leerSolicitud, mensajes, leerRespuesta, notaReintento, reintentable } from './acciones.mjs';
 
 const ROOT = dirname(fileURLToPath(import.meta.url));
@@ -26,38 +28,10 @@ const ARCHIVOS = new Map([
 // Configuración: el entorno manda; luego el .env de esta carpeta; y si aquí no hay key, el de Yupana para Excel:
 // ../glm-excel/.env (carpetas hermanas) o ../.env cuando esta carpeta vive dentro de glm-excel.
 // Así los complementos usan la misma key sin copiarla. La key nunca sale del servidor ni va a la bitácora.
-export function leerEnv(archivo) {
-  const out = {};
-  if (!existsSync(archivo)) return out;
-  for (const linea of readFileSync(archivo, 'utf8').replace(/^\uFEFF/, '').split(/\r?\n/)) {
-    const m = /^\s*([\w.]+)\s*=\s*(.*?)\s*$/.exec(linea);
-    if (m && !linea.trim().startsWith('#')) out[m[1]] = m[2].replace(/^(["'])(.*)\1$/, '$2');
-  }
-  return out;
-}
-function envDeExcel(raiz) {
-  const hermano = join(raiz, '..', 'glm-excel', '.env');
-  if (existsSync(hermano)) return leerEnv(hermano);
-  try {
-    if (JSON.parse(readFileSync(join(raiz, '..', 'package.json'), 'utf8')).name === 'glm-excel') return leerEnv(join(raiz, '..', '.env'));
-  } catch { /* no está dentro de glm-excel */ }
-  return {};
-}
+// La lógica vive en yupana-core (core/env-node.mjs), igual para las cuatro apps.
+export { leerEnv };
 export function cargarEntorno({ raiz = ROOT, entorno = process.env } = {}) {
-  const propio = leerEnv(join(raiz, '.env'));
-  const deExcel = envDeExcel(raiz);
-  const base = {};
-  let fuente = propio.LLM_API_KEY || entorno.LLM_API_KEY ? 'propio' : '';
-  if (!fuente && deExcel.LLM_API_KEY) {
-    // Mismos valores por defecto que Yupana para Excel cuando su .env no fija la URL o el modelo.
-    const url = deExcel.LLM_BASE_URL || 'https://api.z.ai/api/paas/v4';
-    let zai = false; try { zai = /(^|\.)z\.ai$|bigmodel\.cn$/.test(new URL(url).host); } catch { /* URL inválida */ }
-    Object.assign(base, { LLM_BASE_URL: url, LLM_API_KEY: deExcel.LLM_API_KEY, LLM_MODEL: deExcel.LLM_MODEL || (zai ? 'glm-5.4' : '') });
-    fuente = 'glm-excel';
-  }
-  const env = { ...base, ...propio, ...entorno };
-  Object.defineProperty(env, 'fuenteKey', { value: fuente, enumerable: false });
-  return env;
+  return cargarEntornoCore({ raiz, entorno, avanzado: false });
 }
 
 // Límite de salida por llamada: holgado para un documento reescrito y para modelos que razonan antes de
@@ -91,26 +65,8 @@ async function leerCuerpo(req, max) {
   return input;
 }
 
-// Reintento ante límites y caídas del proveedor: 429 y 5xx, o un fallo de red, se reintentan hasta 2 veces más,
-// esperando lo que pida Retry-After (máximo 20 s) o 1 s y luego 3 s. Un 4xx distinto de 429 no se reintenta: no se arregla solo.
-// (Irá a core/ en la etapa 2; hoy es igual en los tres servidores.)
-export const REINTENTABLES = new Set([429, 500, 502, 503, 504]);
-export async function pedirConReintento(pedir, { esperar = ms => new Promise(r => setTimeout(r, ms)), intentos = 3, alReintentar } = {}) {
-  for (let i = 1; ; i++) {
-    let r;
-    try { r = await pedir(); }
-    catch (error) {
-      if (i >= intentos || error?.name === 'AbortError' || error?.name === 'TimeoutError') throw error;
-      if (alReintentar) alReintentar({ intento: i, motivo: 'red' });
-      await esperar(i === 1 ? 1000 : 3000);
-      continue;
-    }
-    if (!REINTENTABLES.has(r.status) || i >= intentos) return r;
-    const pide = Number(r.headers?.get?.('retry-after'));
-    if (alReintentar) alReintentar({ intento: i, motivo: 'http ' + r.status });
-    await esperar(Number.isFinite(pide) && pide > 0 ? Math.min(pide, 20) * 1000 : i === 1 ? 1000 : 3000);
-  }
-}
+// Reintento ante límites y caídas del proveedor (429, 5xx o fallo de red): viene de yupana-core (core/reintento.mjs).
+export { REINTENTABLES, pedirConReintento };
 
 // Llama al proveedor con dos intentos: el segundo recibe una nota con lo que falló (formato o cifras) y el
 // doble de espacio si la respuesta se cortó. Devuelve { status, cuerpo } para responder al panel.
