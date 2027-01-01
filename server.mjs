@@ -182,6 +182,10 @@ if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.ur
   try { entorno = cargarEntorno(); }
   catch (error) { console.error(error.message + '. Revisa que el archivo no esté abierto en otro programa ni bloqueado.'); process.exit(1); }
   const cfg = getConfig(entorno);
+  if (entorno.urlInvalida) {
+    console.error('La URL del proveedor (LLM_BASE_URL) no es válida: tiene que empezar con https:// (o http://localhost para un modelo en tu PC).');
+    process.exit(1);
+  }
   if (entorno.sinKeyPorProveedor) {
     console.error('El .env de esta carpeta apunta a otro proveedor que el de Yupana para Excel, así que no uso la key de Excel.\n' +
       'Pon LLM_API_KEY en el .env de esta carpeta, o borra LLM_BASE_URL para usar el mismo proveedor que Excel.');
