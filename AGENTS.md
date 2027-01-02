@@ -9,7 +9,7 @@ Clónalo en la carpeta de al lado de glm-excel (`../glm-excel`): así usa su `.e
 ## Archivos
 | Archivo | Qué hace |
 |---|---|
-| `server.mjs` | Servidor HTTPS local en el puerto 3012. Sirve el panel y los íconos; responde `POST /api/accion` (solo desde el panel), `GET /api/salud`, `POST /api/log` y `GET /api/logs`. `ejecutarAccion` hace la llamada al proveedor con dos intentos; `createHandler(cfg, fetch)` se prueba sin red. `arrancar()` abre el servidor sin cerrar nunca el proceso (devuelve `{ error }`): lo usan `npm start` y el lanzador de Yupana (`glm-excel/yupana.mjs`), que abre las tres apps en un solo proceso, cada una en su puerto. |
+| `server.mjs` | Servidor HTTPS local en el puerto 3012. Sirve el panel y los íconos; responde `POST /api/accion` (solo desde el panel), `GET /api/salud`, `POST /api/log` y `GET /api/logs`. `ejecutarAccion` hace la llamada al proveedor con dos intentos; `createHandler(cfg, fetch)` se prueba sin red. `arrancar()` abre el servidor sin cerrar nunca el proceso ni lanzar (devuelve `{ error }`, también con un certificado dañado o un puerto inválido): lo usan `npm start` y el lanzador de Yupana (`glm-excel/yupana.mjs`), que abre las tres apps en un solo proceso, cada una en su puerto. |
 | `acciones.mjs` | Módulo puro: valida la solicitud (`leerSolicitud`), arma los mensajes (`mensajes`), revisa la respuesta del modelo (`leerRespuesta`) y produce los avisos de cifras. Lo usan el servidor, el banco y las pruebas. |
 | `panel.html`, `panel.js` | Panel: formulario → lectura de la selección o el documento → borrador o tarjetas → escritura con `Word.run` cuando la persona hace clic. |
 | `manifest.xml` | Manifiesto con el botón **Inicio > Yupana > Abrir Yupana** (apunta a `https://localhost:3012/`). |

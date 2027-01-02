@@ -43,7 +43,7 @@ export const SALIDA = 8192;
 export function getConfig(env = cargarEntorno()) {
   return {
     baseUrl: String(env.LLM_BASE_URL || '').replace(/\/+$/, ''), model: env.LLM_MODEL || '', apiKey: env.LLM_API_KEY || '',
-    logsDir: env.LOGS_DIR ? resolve(env.LOGS_DIR) : process.env.NODE_TEST_CONTEXT ? '' : join(ROOT, 'logs'),
+    logsDir: env.LOGS_DIR ? resolve(ROOT, env.LOGS_DIR) : process.env.NODE_TEST_CONTEXT ? '' : join(ROOT, 'logs'),
     logNivel: env.LOG_NIVEL || 'info',
     fuenteKey: env.fuenteKey || '',
     salida: Math.min(Math.max(Math.trunc(Number(env.LLM_MAX_SALIDA)) || SALIDA, 1024), 65536),
@@ -206,21 +206,27 @@ export function arrancar({ entorno, certs, puerto = PUERTO, crearServidor, log =
   if (error) return Promise.resolve({ error });
   if (certs === undefined) certs = leerCerts();
   if (!certs && !crearServidor) return Promise.resolve({ error: 'Faltan los certificados HTTPS de desarrollo. Ejecuta «npm run certs».' });
-  const handler = createHandler(cfg);
-  const server = crearServidor ? crearServidor(handler) : https.createServer(certs, handler);
+  // Un certificado dañado o un puerto inválido lanzan al crear o al escuchar: también vuelven como { error }.
+  let handler, server;
+  try {
+    handler = createHandler(cfg);
+    server = crearServidor ? crearServidor(handler) : https.createServer(certs, handler);
+  } catch (e) { return Promise.resolve({ error: 'No pude abrir el servidor de Word (¿certificado dañado? Ejecuta «npm run certs»): ' + String(e && e.message || e).split('\n')[0] }); }
   return new Promise(resolver => {
     server.once('error', e => resolver({ error: e.code === 'EADDRINUSE'
-      ? `El puerto ${puerto} ya está en uso: probablemente Yupana para Word ya está corriendo en otra ventana.\n` +
-        `Ciérrala (Ctrl+C) o, en PowerShell: Get-NetTCPConnection -LocalPort ${puerto} -State Listen | ForEach-Object { Stop-Process -Id $_.OwningProcess -Force }`
+      ? `El puerto ${puerto} ya está en uso: probablemente Yupana ya está abierto en otra ventana (la ventana «Yupana» atiende Excel, Word y PowerPoint).\n` +
+        'Usa esa ventana, o ciérrala con Ctrl+C y vuelve a abrir Yupana.'
       : 'No pude abrir el servidor de Word: ' + e.message }));
-    server.listen(puerto, 'localhost', () => {
+    try { server.listen(puerto, 'localhost', escuchando); }
+    catch (e) { resolver({ error: 'No pude abrir el servidor de Word: ' + String(e && e.message || e).split('\n')[0] }); }
+    function escuchando() {
       log(`Yupana para Word v${VERSION} listo en ${ORIGEN}`);
       log(`Proveedor: ${proveedor(cfg)} · modelo: ${cfg.model}`);
       if (cfg.fuenteKey === 'glm-excel') log('Configuración: la misma de Yupana para Excel (su .env).');
       if (handler.bitacora.dir) log(`Logs: ${handler.bitacora.dir} (nivel ${handler.bitacora.nivel})`);
       handler.bitacora.escribir({ tipo: 'inicio', puerto, proveedor: proveedor(cfg), modelo: cfg.model, key: true, fuente_key: cfg.fuenteKey || undefined, node: process.version, plataforma: process.platform });
       resolver({ server, handler });
-    });
+    }
   });
 }
 
