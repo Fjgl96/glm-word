@@ -178,40 +178,52 @@ export function createHandler(cfg, fetchImpl = globalThis.fetch) {
   return handler;
 }
 
-if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
-  let entorno;
-  try { entorno = cargarEntorno(); }
-  catch (error) { console.error(error.message + '. Revisa que el archivo no esté abierto en otro programa ni bloqueado.'); process.exit(1); }
+// Arranque: revisa la configuración y los certificados, y escucha en el puerto 3012. Lo usan «npm start» y
+// el lanzador de Yupana (glm-excel/yupana.mjs), que abre Excel, Word y PowerPoint en un solo proceso, cada
+// uno en su puerto: así cada panel sigue en su propio origen y no puede usar la API de otra app.
+// Nunca cierra el proceso: devuelve { error } con el mensaje para la persona, o { server, handler } al escuchar.
+export function revisarArranque(entorno) {
   const cfg = getConfig(entorno);
-  if (entorno.urlInvalida) {
-    console.error('La URL del proveedor (LLM_BASE_URL) no es válida: tiene que empezar con https:// (o http://localhost para un modelo en tu PC).');
-    process.exit(1);
+  if (entorno.urlInvalida) return { error: 'La URL del proveedor (LLM_BASE_URL) no es válida: tiene que empezar con https:// (o http://localhost para un modelo en tu PC).' };
+  if (entorno.sinKeyPorProveedor) return { error: 'El .env de esta carpeta apunta a otro proveedor que el de Yupana para Excel, así que no uso la key de Excel.\n' +
+    'Pon LLM_API_KEY en el .env de esta carpeta, o borra LLM_BASE_URL para usar el mismo proveedor que Excel.' };
+  if (!cfg.baseUrl || !cfg.model || !cfg.apiKey) return { error: 'Falta la configuración del proveedor. Si ya usas Yupana para Excel (carpeta glm-excel), su .env basta.\n' +
+    'Si no, copia .env.example como .env y completa LLM_BASE_URL, LLM_MODEL y LLM_API_KEY.' };
+  return { cfg };
+}
+
+export function leerCerts(dir = join(homedir(), '.office-addin-dev-certs')) {
+  if (!existsSync(join(dir, 'localhost.key')) || !existsSync(join(dir, 'localhost.crt'))) return null;
+  return { key: readFileSync(join(dir, 'localhost.key')), cert: readFileSync(join(dir, 'localhost.crt')) };
+}
+
+export function arrancar({ entorno, certs, puerto = PUERTO, crearServidor, log = console.log } = {}) {
+  if (!entorno) {
+    try { entorno = cargarEntorno(); }
+    catch (error) { return Promise.resolve({ error: error.message + '. Revisa que el archivo no esté abierto en otro programa ni bloqueado.' }); }
   }
-  if (entorno.sinKeyPorProveedor) {
-    console.error('El .env de esta carpeta apunta a otro proveedor que el de Yupana para Excel, así que no uso la key de Excel.\n' +
-      'Pon LLM_API_KEY en el .env de esta carpeta, o borra LLM_BASE_URL para usar el mismo proveedor que Excel.');
-    process.exit(1);
-  }
-  if (!cfg.baseUrl || !cfg.model || !cfg.apiKey) {
-    console.error('Falta la configuración del proveedor. Si ya usas Yupana para Excel (carpeta glm-excel), su .env basta.\n' +
-      'Si no, copia .env.example como .env y completa LLM_BASE_URL, LLM_MODEL y LLM_API_KEY.');
-    process.exit(1);
-  }
-  const dirCerts = join(homedir(), '.office-addin-dev-certs');
-  if (!existsSync(join(dirCerts, 'localhost.key'))) { console.error('Faltan los certificados HTTPS de desarrollo. Ejecuta «npm run certs».'); process.exit(1); }
+  const { cfg, error } = revisarArranque(entorno);
+  if (error) return Promise.resolve({ error });
+  if (certs === undefined) certs = leerCerts();
+  if (!certs && !crearServidor) return Promise.resolve({ error: 'Faltan los certificados HTTPS de desarrollo. Ejecuta «npm run certs».' });
   const handler = createHandler(cfg);
-  https.createServer({ key: readFileSync(join(dirCerts, 'localhost.key')), cert: readFileSync(join(dirCerts, 'localhost.crt')) }, handler)
-    .on('error', error => {
-      if (error.code !== 'EADDRINUSE') throw error;
-      console.error('El puerto 3012 ya está en uso: probablemente Yupana para Word ya está corriendo en otra ventana.\n' +
-        'Ciérrala (Ctrl+C) o, en PowerShell: Get-NetTCPConnection -LocalPort 3012 -State Listen | ForEach-Object { Stop-Process -Id $_.OwningProcess -Force }');
-      process.exit(1);
-    })
-    .listen(PUERTO, 'localhost', () => {
-      console.log(`Yupana para Word v${VERSION} listo en ${ORIGEN}`);
-      console.log(`Proveedor: ${proveedor(cfg)} · modelo: ${cfg.model}`);
-      if (cfg.fuenteKey === 'glm-excel') console.log('Configuración: la misma de Yupana para Excel (su .env).');
-      if (handler.bitacora.dir) console.log(`Logs: ${handler.bitacora.dir} (nivel ${handler.bitacora.nivel})`);
-      handler.bitacora.escribir({ tipo: 'inicio', puerto: PUERTO, proveedor: proveedor(cfg), modelo: cfg.model, key: true, fuente_key: cfg.fuenteKey || undefined, node: process.version, plataforma: process.platform });
+  const server = crearServidor ? crearServidor(handler) : https.createServer(certs, handler);
+  return new Promise(resolver => {
+    server.once('error', e => resolver({ error: e.code === 'EADDRINUSE'
+      ? `El puerto ${puerto} ya está en uso: probablemente Yupana para Word ya está corriendo en otra ventana.\n` +
+        `Ciérrala (Ctrl+C) o, en PowerShell: Get-NetTCPConnection -LocalPort ${puerto} -State Listen | ForEach-Object { Stop-Process -Id $_.OwningProcess -Force }`
+      : 'No pude abrir el servidor de Word: ' + e.message }));
+    server.listen(puerto, 'localhost', () => {
+      log(`Yupana para Word v${VERSION} listo en ${ORIGEN}`);
+      log(`Proveedor: ${proveedor(cfg)} · modelo: ${cfg.model}`);
+      if (cfg.fuenteKey === 'glm-excel') log('Configuración: la misma de Yupana para Excel (su .env).');
+      if (handler.bitacora.dir) log(`Logs: ${handler.bitacora.dir} (nivel ${handler.bitacora.nivel})`);
+      handler.bitacora.escribir({ tipo: 'inicio', puerto, proveedor: proveedor(cfg), modelo: cfg.model, key: true, fuente_key: cfg.fuenteKey || undefined, node: process.version, plataforma: process.platform });
+      resolver({ server, handler });
     });
+  });
+}
+
+if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
+  arrancar().then(r => { if (r.error) { console.error(r.error); process.exit(1); } });
 }

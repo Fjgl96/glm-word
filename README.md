@@ -48,7 +48,7 @@ Necesitas Word de Microsoft 365 (WordApi 1.3; los comentarios y el control de ca
    notepad .env
    ```
 2. **Certificados:** la primera vez, en esta carpeta, `npm run certs`.
-3. **Abrir:** doble clic en `Abrir-Yupana-Word.cmd`. Arranca el servidor (HTTPS local, puerto 3012) si no está corriendo y carga el complemento en Word. El botón queda en **Inicio > Yupana > Abrir Yupana**.
+3. **Abrir:** doble clic en `Abrir-Yupana-Word.cmd`. Arranca el servidor (HTTPS local, puerto 3012) si no está corriendo y carga el complemento en Word. Si la carpeta está junto a `glm-excel`, arranca Yupana completo: Excel, Word y PowerPoint en un solo proceso y una sola ventana. El botón queda en **Inicio > Yupana > Abrir Yupana**.
 
 A mano: `npm start` en una terminal y `npm run sideload` en otra.
 
