@@ -47,3 +47,11 @@ test('un LOGS_DIR relativo se resuelve desde la carpeta de Word, no desde donde 
   const raiz = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
   assert.equal(getConfig({ LOGS_DIR: 'mis-logs' }).logsDir, path.join(raiz, 'mis-logs'));
 });
+
+test('package.json declara la versión 1 del contrato de arranque que busca el lanzador de Yupana', async () => {
+  const fs = await import('node:fs');
+  const pkg = JSON.parse(fs.readFileSync(new URL('../package.json', import.meta.url), 'utf8'));
+  assert.equal(pkg.name, 'glm-word');
+  assert.deepEqual(pkg.yupana, { arranque: 1 });
+  assert.equal(typeof arrancar, 'function');
+});
