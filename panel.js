@@ -84,6 +84,7 @@ function cambiarAccion() {
   const [etiqueta, ejemplo] = ETIQUETAS[a];
   el('etiqueta-pedido').textContent = etiqueta;
   el('pedido').placeholder = ejemplo;
+  el('bloque-perfil').hidden = a !== 'redactar';
   el('bloque-tono').hidden = a !== 'reescribir';
   el('bloque-formato').hidden = a !== 'resumir';
   el('bloque-cambios').hidden = !(a === 'reescribir' || a === 'revisar');
@@ -95,6 +96,7 @@ function cambiarAccion() {
   if (a !== 'redactar' && el('alcance').value === 'ninguno') el('alcance').value = 'seleccion';
   el('generar').textContent = { redactar: 'Redactar', resumir: 'Resumir', reescribir: 'Reescribir', revisar: 'Revisar', preguntar: 'Preguntar' }[a];
 }
+el('perfil').onchange = () => { ocultarResultados(); statusText(''); };
 el('accion').onchange = () => { cambiarAccion(); ocultarResultados(); statusText(''); };
 
 function ocultarResultados() {
@@ -104,7 +106,7 @@ function ocultarResultados() {
 
 function ocupacion(estado) {
   ocupado = estado;
-  for (const id of ['generar', 'accion', 'alcance', 'tono', 'formato']) el(id).disabled = estado;
+  for (const id of ['generar', 'accion', 'alcance', 'tono', 'formato', 'perfil']) el(id).disabled = estado;
   for (const id of ['reemplazar', 'insertar', 'insertar-inicio', 'insertar-final', 'aplicar-todas', 'comentar-todas']) el(id).disabled = estado || !escribe;
   el('comentar-todas').disabled = estado || !extra;
   // Las tarjetas de sugerencias se pintan con el estado de ocupación: se repintan cuando cambia.
@@ -159,7 +161,7 @@ el('generar').onclick = async () => {
     const reloj = () => { if (ocupado && el('status').className === 'trabajando') { statusText(mensaje + ' ' + Math.round((Date.now() - t0) / 1000) + ' s', 'trabajando'); setTimeout(reloj, 1000); } };
     setTimeout(reloj, 1000);
     const solicitud = { method: 'POST', headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ accion, texto, contexto, pedido, tono: el('tono').value, formato: el('formato').value }) };
+      body: JSON.stringify({ accion, texto, contexto, pedido, perfil: accion === 'redactar' && el('perfil').value || undefined, tono: el('tono').value, formato: el('formato').value }) };
     if (controlador) solicitud.signal = controlador.signal;
     const r = await fetch('/api/accion', solicitud);
     let cuerpo = null;
