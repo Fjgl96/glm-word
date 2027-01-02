@@ -104,6 +104,37 @@ test('redactar: llama al proveedor con el pedido y devuelve bloques; la bitácor
   } finally { x.cerrar(); }
 });
 
+test('un fallo de conexión que repite la key no la deja en la bitácora', async () => {
+  const KEY = 'k-marcador-secreto-777';
+  const falla = async () => { throw new Error('connect ECONNREFUSED con Authorization: Bearer ' + KEY); };
+  const x = await servidor({ ...CFG, apiKey: KEY, esperar: async () => {} }, falla);
+  try {
+    const r = await x.accion({ accion: 'redactar', pedido: 'Un párrafo' });
+    assert.equal(r.status, 502);
+    assert.ok(!r.texto.includes(KEY), 'la key no llega al panel');
+    const todo = JSON.stringify(x.bit.consultar());
+    assert.ok(todo.includes('ECONNREFUSED'), 'el diagnóstico útil sigue en la bitácora');
+    assert.ok(!todo.includes(KEY), 'la key no llega a la bitácora: ' + todo);
+  } finally { x.cerrar(); }
+});
+
+test('el reintento ante 503 libera la respuesta anterior y el segundo intento responde', async () => {
+  let liberada = false, n = 0;
+  const f = async () => {
+    n++;
+    if (n === 1) return { ok: false, status: 503, headers: new Headers(), body: { cancel: async () => { liberada = true; } }, json: async () => ({}) };
+    return { ok: true, status: 200, json: async () => respuesta({ bloques: [{ tipo: 'parrafo', texto: 'Listo.' }] }) };
+  };
+  const x = await servidor({ ...CFG, esperar: async () => {} }, f);
+  try {
+    const r = await x.accion({ accion: 'redactar', pedido: 'Un párrafo' });
+    assert.equal(r.status, 200);
+    assert.equal(n, 2);
+    assert.ok(liberada, 'el cuerpo del 503 se liberó antes de reintentar');
+    assert.equal(x.bit.consultar({ tipo: 'reintento_proveedor' }).length, 1);
+  } finally { x.cerrar(); }
+});
+
 test('reescribir: si pierde una cifra reintenta con una nota; si la recupera no hay avisos', async () => {
   const prov = proveedor(respuesta({ texto: 'Las ventas crecieron con fuerza.' }), respuesta({ texto: 'Las ventas crecieron 8 % y llegaron a S/ 1,2 millones.' }));
   const x = await servidor(CFG, prov);
@@ -270,4 +301,13 @@ test('resumen de logs: cuenta acciones, reintentos, avisos y errores', async () 
   assert.deepEqual(r.avisos, { cifras_perdidas: 1, 'regla:json': 1 });
   assert.equal(r.escrituras['sugerencia:aplicar'].ok, 1);
   assert.deepEqual(r.errores, ['1× accion: HTTP 401']);
+});
+
+test('un finish_reason inventado por el proveedor no llega a la bitácora', async () => {
+  const x = await servidor(CFG, proveedor(respuesta({ bloques: [{ tipo: 'parrafo', texto: 'Listo.' }] }, { choices: [{ message: { content: JSON.stringify({ bloques: [{ tipo: 'parrafo', texto: 'Listo.' }] }) }, finish_reason: 'marcador-confidencial-fin' }] })));
+  try {
+    assert.equal((await x.accion({ accion: 'redactar', pedido: 'Un párrafo' })).status, 200);
+    const todo = JSON.stringify(x.bit.consultar());
+    assert.ok(!todo.includes('marcador-confidencial-fin') && todo.includes('"fin":"otro"'), todo);
+  } finally { x.cerrar(); }
 });

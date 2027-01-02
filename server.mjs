@@ -6,6 +6,10 @@ import { homedir } from 'node:os';
 import { join, resolve, dirname } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { crearBitacora } from './bitacora.mjs';
+import { leerEnv, cargarEntorno as cargarEntornoCore } from './core/env-node.mjs';
+import { REINTENTABLES, pedirConReintento } from './core/reintento.mjs';
+import { errorDiagnostico } from './core/errores.mjs';
+import { normalizarFin } from './core/proveedor.mjs';
 import { leerSolicitud, mensajes, leerRespuesta, notaReintento, reintentable } from './acciones.mjs';
 
 const ROOT = dirname(fileURLToPath(import.meta.url));
@@ -26,38 +30,10 @@ const ARCHIVOS = new Map([
 // Configuración: el entorno manda; luego el .env de esta carpeta; y si aquí no hay key, el de Yupana para Excel:
 // ../glm-excel/.env (carpetas hermanas) o ../.env cuando esta carpeta vive dentro de glm-excel.
 // Así los complementos usan la misma key sin copiarla. La key nunca sale del servidor ni va a la bitácora.
-export function leerEnv(archivo) {
-  const out = {};
-  if (!existsSync(archivo)) return out;
-  for (const linea of readFileSync(archivo, 'utf8').replace(/^\uFEFF/, '').split(/\r?\n/)) {
-    const m = /^\s*([\w.]+)\s*=\s*(.*?)\s*$/.exec(linea);
-    if (m && !linea.trim().startsWith('#')) out[m[1]] = m[2].replace(/^(["'])(.*)\1$/, '$2');
-  }
-  return out;
-}
-function envDeExcel(raiz) {
-  const hermano = join(raiz, '..', 'glm-excel', '.env');
-  if (existsSync(hermano)) return leerEnv(hermano);
-  try {
-    if (JSON.parse(readFileSync(join(raiz, '..', 'package.json'), 'utf8')).name === 'glm-excel') return leerEnv(join(raiz, '..', '.env'));
-  } catch { /* no está dentro de glm-excel */ }
-  return {};
-}
+// La lógica vive en yupana-core (core/env-node.mjs), igual para las cuatro apps.
+export { leerEnv };
 export function cargarEntorno({ raiz = ROOT, entorno = process.env } = {}) {
-  const propio = leerEnv(join(raiz, '.env'));
-  const deExcel = envDeExcel(raiz);
-  const base = {};
-  let fuente = propio.LLM_API_KEY || entorno.LLM_API_KEY ? 'propio' : '';
-  if (!fuente && deExcel.LLM_API_KEY) {
-    // Mismos valores por defecto que Yupana para Excel cuando su .env no fija la URL o el modelo.
-    const url = deExcel.LLM_BASE_URL || 'https://api.z.ai/api/paas/v4';
-    let zai = false; try { zai = /(^|\.)z\.ai$|bigmodel\.cn$/.test(new URL(url).host); } catch { /* URL inválida */ }
-    Object.assign(base, { LLM_BASE_URL: url, LLM_API_KEY: deExcel.LLM_API_KEY, LLM_MODEL: deExcel.LLM_MODEL || (zai ? 'glm-5.4' : '') });
-    fuente = 'glm-excel';
-  }
-  const env = { ...base, ...propio, ...entorno };
-  Object.defineProperty(env, 'fuenteKey', { value: fuente, enumerable: false });
-  return env;
+  return cargarEntornoCore({ raiz, entorno, avanzado: false });
 }
 
 // Límite de salida por llamada: holgado para un documento reescrito y para modelos que razonan antes de
@@ -91,26 +67,8 @@ async function leerCuerpo(req, max) {
   return input;
 }
 
-// Reintento ante límites y caídas del proveedor: 429 y 5xx, o un fallo de red, se reintentan hasta 2 veces más,
-// esperando lo que pida Retry-After (máximo 20 s) o 1 s y luego 3 s. Un 4xx distinto de 429 no se reintenta: no se arregla solo.
-// (Irá a core/ en la etapa 2; hoy es igual en los tres servidores.)
-export const REINTENTABLES = new Set([429, 500, 502, 503, 504]);
-export async function pedirConReintento(pedir, { esperar = ms => new Promise(r => setTimeout(r, ms)), intentos = 3, alReintentar } = {}) {
-  for (let i = 1; ; i++) {
-    let r;
-    try { r = await pedir(); }
-    catch (error) {
-      if (i >= intentos || error?.name === 'AbortError' || error?.name === 'TimeoutError') throw error;
-      if (alReintentar) alReintentar({ intento: i, motivo: 'red' });
-      await esperar(i === 1 ? 1000 : 3000);
-      continue;
-    }
-    if (!REINTENTABLES.has(r.status) || i >= intentos) return r;
-    const pide = Number(r.headers?.get?.('retry-after'));
-    if (alReintentar) alReintentar({ intento: i, motivo: 'http ' + r.status });
-    await esperar(Number.isFinite(pide) && pide > 0 ? Math.min(pide, 20) * 1000 : i === 1 ? 1000 : 3000);
-  }
-}
+// Reintento ante límites y caídas del proveedor (429, 5xx o fallo de red): viene de yupana-core (core/reintento.mjs).
+export { REINTENTABLES, pedirConReintento };
 
 // Llama al proveedor con dos intentos: el segundo recibe una nota con lo que falló (formato o cifras) y el
 // doble de espacio si la respuesta se cortó. Devuelve { status, cuerpo } para responder al panel.
@@ -134,7 +92,7 @@ export async function ejecutarAccion(sol, cfg, fetchImpl, bit) {
       validar = true;
       const j = await response.json();
       usage = j.usage;
-      fin = j.choices?.[0]?.finish_reason;
+      fin = normalizarFin(j.choices?.[0]?.finish_reason);   // a la bitácora solo van motivos conocidos
       if (fin === 'length') { const e = Error('La respuesta se cortó por el límite de salida.'); e.regla = 'cortada'; throw e; }
       const { resultado, avisos } = leerRespuesta(sol, j.choices?.[0]?.message?.content);
       bit.escribir({ tipo: 'llamada_modelo', modelo: cfg.model, ms: Date.now() - t0, status, ok: true, intento, accion: sol.accion,
@@ -148,7 +106,7 @@ export async function ejecutarAccion(sol, cfg, fetchImpl, bit) {
       if (regla === 'cortada') limite = Math.min(limite * 2, 65536);
       // El texto del documento no se escribe en la bitácora; solo la regla que falló.
       bit.escribir({ tipo: 'llamada_modelo', nivel: reintenta || mejor ? 'aviso' : 'error', modelo: cfg.model, ms: Date.now() - t0, status, ok: false, intento,
-        accion: sol.accion, regla, fin, error: validar ? 'Respuesta fuera del contrato' : String(error.message).slice(0, 200),
+        accion: sol.accion, regla, fin, error: validar ? 'Respuesta fuera del contrato' : errorDiagnostico(error, { secretos: cfg.apiKey, stack: false, largo: 200 }),
         tokens_entrada: usage?.prompt_tokens, tokens_salida: usage?.completion_tokens });
       if (reintenta) { nota = notaReintento(error); continue; }
       // El segundo intento falló, pero el primero dejó un resultado con avisos: se entrega ese, con sus avisos.
@@ -211,7 +169,7 @@ export function createHandler(cfg, fetchImpl = globalThis.fetch) {
       const r = await ejecutarAccion(sol, cfg, fetchImpl, bit);
       return json(res, r.status, r.cuerpo);
     } catch (error) {
-      bit.escribir({ tipo: 'error_servidor', nivel: 'error', ruta, error: String(error.stack || error.message).slice(0, 800) });
+      bit.escribir({ tipo: 'error_servidor', nivel: 'error', ruta, error: errorDiagnostico(error, { secretos: cfg.apiKey, largo: 800 }) });
       if (!res.headersSent) res.writeHead(500);
       res.end();
     }
@@ -221,7 +179,19 @@ export function createHandler(cfg, fetchImpl = globalThis.fetch) {
 }
 
 if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
-  const cfg = getConfig();
+  let entorno;
+  try { entorno = cargarEntorno(); }
+  catch (error) { console.error(error.message + '. Revisa que el archivo no esté abierto en otro programa ni bloqueado.'); process.exit(1); }
+  const cfg = getConfig(entorno);
+  if (entorno.urlInvalida) {
+    console.error('La URL del proveedor (LLM_BASE_URL) no es válida: tiene que empezar con https:// (o http://localhost para un modelo en tu PC).');
+    process.exit(1);
+  }
+  if (entorno.sinKeyPorProveedor) {
+    console.error('El .env de esta carpeta apunta a otro proveedor que el de Yupana para Excel, así que no uso la key de Excel.\n' +
+      'Pon LLM_API_KEY en el .env de esta carpeta, o borra LLM_BASE_URL para usar el mismo proveedor que Excel.');
+    process.exit(1);
+  }
   if (!cfg.baseUrl || !cfg.model || !cfg.apiKey) {
     console.error('Falta la configuración del proveedor. Si ya usas Yupana para Excel (carpeta glm-excel), su .env basta.\n' +
       'Si no, copia .env.example como .env y completa LLM_BASE_URL, LLM_MODEL y LLM_API_KEY.');

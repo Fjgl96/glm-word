@@ -1,12 +1,12 @@
 {
   "name": "glm-word",
-  "version": "0.1.0",
+  "version": "0.1.1",
   "description": "Yupana para Word: complemento de Word open source que redacta, resume, reescribe y revisa con tu propio modelo (GLM u otro compatible con OpenAI).",
   "license": "MIT",
   "private": true,
   "scripts": {
     "start": "node server.mjs",
-    "test": "node --test tests/test.mjs tests/test-acciones.mjs tests/test-panel.mjs tests/test-banco.mjs tests/test-compartidos.mjs",
+    "test": "node --test tests/test.mjs tests/test-acciones.mjs tests/test-panel.mjs tests/test-banco.mjs tests/test-compartidos.mjs tests/test-core.mjs",
     "certs": "npx --yes office-addin-dev-certs install",
     "sideload": "npx --yes office-addin-dev-settings sideload manifest.xml desktop",
     "banco": "node scripts/banco.mjs",
