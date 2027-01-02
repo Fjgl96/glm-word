@@ -7,10 +7,10 @@ const MAX_TEXTO = 60000;
 // Ayuda según el error, con el mismo criterio que Yupana para Excel y PowerPoint.
 function ayudaPara(msg) {
   if (/Failed to fetch|NetworkError|Load failed/i.test(msg)) return 'El servidor local no responde. Abre «Abrir-Yupana-Word.cmd» (o ejecuta npm start en esta carpeta) y pulsa Reintentar.';
-  if (/LLM_API_KEY|\b40[13]\b|api[ _-]?key|unauthori|authenticat/i.test(msg)) return 'Revisa LLM_API_KEY en el archivo .env y vuelve a abrir el servidor.';
+  if (/LLM_API_KEY|\b40[13]\b|api[ _-]?key|unauthori|authenticat/i.test(msg)) return 'Revisa la key en el botón del modelo, abajo.';
   if (/\b429\b|rate|quota|insufficient|balance|saldo|cuota/i.test(msg)) return 'El proveedor limitó las llamadas o no hay saldo. Espera un momento o revisa tu cuenta.';
-  if (/formato esperado/i.test(msg)) return 'Suele pasar con modelos pequeños: prueba de nuevo o cambia LLM_MODEL.';
-  if (/model/i.test(msg) && /not|exist|invalid|no existe/i.test(msg)) return 'Revisa LLM_MODEL en el archivo .env: tiene que ser el nombre exacto que da tu proveedor.';
+  if (/formato esperado/i.test(msg)) return 'Suele pasar con modelos pequeños: prueba de nuevo o cambia de modelo en el botón de abajo.';
+  if (/model/i.test(msg) && /not|exist|invalid|no existe/i.test(msg)) return 'Revisa el modelo en el botón de abajo: tiene que ser el nombre exacto que da tu proveedor.';
   return '';
 }
 const mostrarError = (prefijo, msg) => { const ayuda = ayudaPara(msg); statusText(prefijo + msg + (ayuda ? ' ' + ayuda : ''), 'mal'); };
@@ -43,14 +43,18 @@ let extra = false;        // WordApi 1.4: comentarios y control de cambios
 let ocupado = false;
 let controlador = null;
 let ultimo = null;        // { accion, alcance, texto, cuerpo }: lo último que volvió del servidor
+let historial = [];       // turnos anteriores: { rol: 'usuario' | 'asistente', texto }
+const SIN_HILO = { usuario() {}, archivar() {}, nota() {}, quitarUltimo() {}, limpiar() {}, bajar() {} };
+const hilo = () => globalThis.YupanaHilo || SIN_HILO;
 
 async function verSalud() {
   const e = el('estado');
   try {
     const r = await fetch('/api/salud', { cache: 'no-store' });
     const j = await r.json();
+    if (globalThis.yupanaSalud) globalThis.yupanaSalud(j);
     if (j.key) { e.textContent = (j.modelo || 'modelo') + (j.proveedor ? ' · ' + j.proveedor : ''); e.className = 'estado ok'; }
-    else { e.textContent = 'falta la API key en .env'; e.className = 'estado mal'; }
+    else { e.textContent = 'falta conectar tu modelo'; e.className = 'estado mal'; }
     e.title = 'Yupana para Word' + (j.version ? ' v' + j.version : '');
   } catch {
     e.textContent = 'servidor local apagado: ábrelo con Abrir-Yupana-Word.cmd'; e.className = 'estado mal';
@@ -68,36 +72,22 @@ Office.onReady(info => {
   verSalud();
   const d = Office.context?.diagnostics || {};
   bitacora('panel_abierto', { nivel: escribe ? 'info' : 'aviso', host: String(info.host || ''), plataforma: d.platform, version_office: d.version, word_api_1_3: escribe, word_api_1_4: extra });
-  cambiarAccion();
+  mirarSeleccion();
 });
+globalThis.yupanaRefrescar = verSalud;
 
-// ---------- Formulario ----------
-const ETIQUETAS = {
-  redactar: ['Qué quieres que redacte', 'Ej.: Un párrafo para los clientes que anuncie el nuevo horario de atención desde el lunes 5 de enero.'],
-  resumir: ['Indicaciones adicionales (opcional)', 'Ej.: Para el gerente general, enfocado en riesgos y pendientes.'],
-  reescribir: ['Indicaciones adicionales (opcional)', 'Ej.: Más corto, o en segunda persona, o traducido al portugués.'],
-  revisar: ['Indicaciones adicionales (opcional)', 'Ej.: Corrige solo ortografía y puntuación.'],
-  preguntar: ['Tu pregunta', 'Ej.: ¿Quién firma el documento y en qué fecha?'],
-};
-function cambiarAccion() {
-  const a = el('accion').value;
-  const [etiqueta, ejemplo] = ETIQUETAS[a];
-  el('etiqueta-pedido').textContent = etiqueta;
-  el('pedido').placeholder = ejemplo;
-  el('bloque-perfil').hidden = a !== 'redactar';
-  el('bloque-tono').hidden = a !== 'reescribir';
-  el('bloque-formato').hidden = a !== 'resumir';
-  el('bloque-cambios').hidden = !(a === 'reescribir' || a === 'revisar');
-  // Redactar usa el texto como contexto opcional; las demás acciones necesitan texto.
-  el('etiqueta-alcance').textContent = a === 'redactar' ? 'Contexto' : 'Sobre qué texto';
-  const ninguno = Array.from(el('alcance').options || []).find(o => o.value === 'ninguno');
-  if (ninguno) ninguno.hidden = a !== 'redactar';
-  if (a === 'redactar' && ultimo === null && el('alcance').value === 'seleccion') el('alcance').value = 'ninguno';
-  if (a !== 'redactar' && el('alcance').value === 'ninguno') el('alcance').value = 'seleccion';
-  el('generar').textContent = { redactar: 'Redactar', resumir: 'Resumir', reescribir: 'Reescribir', revisar: 'Revisar', preguntar: 'Preguntar' }[a];
+// Dice sobre qué se va a trabajar: la selección si hay una; si no, todo el documento.
+function mirarSeleccion() {
+  const doc = Office.context?.document;
+  if (!escribe || !doc?.addHandlerAsync) return;
+  let espera = null;
+  const ver = async () => {
+    if (ocupado) return;
+    try { const { alcance } = await leerTexto(); el('detalleY').textContent = alcance === 'seleccion' ? 'Trabajaré sobre la selección' : ''; } catch { /* se lee de nuevo al enviar */ }
+  };
+  doc.addHandlerAsync(Office.EventType.DocumentSelectionChanged, () => { clearTimeout(espera); espera = setTimeout(ver, 400); });
+  ver();
 }
-el('perfil').onchange = () => { ocultarResultados(); statusText(''); };
-el('accion').onchange = () => { cambiarAccion(); ocultarResultados(); statusText(''); };
 
 function ocultarResultados() {
   for (const id of ['vista-texto', 'vista-revision', 'vista-respuesta']) el(id).hidden = true;
@@ -106,7 +96,7 @@ function ocultarResultados() {
 
 function ocupacion(estado) {
   ocupado = estado;
-  for (const id of ['generar', 'accion', 'alcance', 'tono', 'formato', 'perfil']) el(id).disabled = estado;
+  for (const id of ['generar']) el(id).disabled = estado;
   for (const id of ['reemplazar', 'insertar', 'insertar-inicio', 'insertar-final', 'aplicar-todas', 'comentar-todas']) el(id).disabled = estado || !escribe;
   el('comentar-todas').disabled = estado || !extra;
   // Las tarjetas de sugerencias se pintan con el estado de ocupación: se repintan cuando cambia.
@@ -115,66 +105,81 @@ function ocupacion(estado) {
 
 // ---------- Leer el documento ----------
 const normalizar = t => String(t || '').replace(/\r\n?|\u000b/g, '\n').replace(/[\u0007\u000c]/g, '').replace(/\n{3,}/g, '\n\n').trim();
-async function leerTexto(alcance) {
-  if (alcance === 'ninguno') return '';
+async function leerTexto() {
   return Word.run(async context => {
-    const rango = alcance === 'documento' ? context.document.body : context.document.getSelection();
-    rango.load('text');
+    const sel = context.document.getSelection(), body = context.document.body;
+    sel.load('text'); body.load('text');
     await context.sync();
-    return normalizar(rango.text);
+    const elegido = normalizar(sel.text), todo = normalizar(body.text);
+    return elegido ? { alcance: 'seleccion', texto: elegido } : { alcance: todo ? 'documento' : 'ninguno', texto: todo };
   });
 }
 
-// ---------- Generar ----------
+// ---------- Conversación ----------
+// El último resultado, tal como lo dejó la persona, para que el modelo pueda corregirlo en el turno siguiente.
+function comoAsistente() {
+  const { accion, cuerpo } = ultimo;
+  if (accion === 'redactar' || accion === 'resumir') return { accion, bloques: deTexto(el('borrador').value) };
+  if (accion === 'reescribir') return { accion, texto: el('borrador').value };
+  if (accion === 'revisar') return { accion, sugerencias: cuerpo.sugerencias.map(({ original, sugerencia, tipo, motivo }) => ({ original, sugerencia, tipo, motivo })) };
+  return { accion, respuesta: cuerpo.respuesta, citas: cuerpo.citas };
+}
+const TITULOS = { redactar: 'Borrador', resumir: 'Resumen', reescribir: 'Versión nueva', revisar: 'Revisión', preguntar: 'Respuesta', conversar: 'Respuesta' };
+function textoPrevio() {
+  const { accion, cuerpo } = ultimo;
+  if (accion === 'revisar') return sugerencias.map(s => s.original + ' → ' + s.sugerencia + (ESTADOS[s.estado] ? ' (' + ESTADOS[s.estado].toLowerCase() + ')' : '')).join('\n') || 'Sin observaciones.';
+  return cuerpo.respuesta || el('borrador').value;
+}
+
 el('generar').onclick = async () => {
   if (ocupado) return;
-  const accion = el('accion').value;
-  const alcance = el('alcance').value;
   const pedido = el('pedido').value.trim();
-  if ((accion === 'redactar' || accion === 'preguntar') && !pedido) return statusText(accion === 'preguntar' ? 'Escribe tu pregunta.' : 'Escribe qué quieres que redacte.');
+  if (!pedido) return statusText('Escribe qué necesitas.');
+  const previo = ultimo && { rol: 'asistente', texto: JSON.stringify(comoAsistente()) };
+  const avisosPrevios = ultimo?.cuerpo.avisos;
+  if (previo) hilo().archivar(TITULOS[ultimo.accion], textoPrevio());
+  hilo().usuario(pedido);
+  el('pedido').value = '';
   ocultarResultados();
   ocupacion(true);
   el('reintentar').hidden = true;
   const t0 = Date.now();
-  let texto = '';
+  let leido = { alcance: 'ninguno', texto: '' }, listo = false;
   try {
     statusText('Leyendo el documento…', 'trabajando');
-    try { texto = await leerTexto(alcance); }
+    try { leido = await leerTexto(); }
     catch (e) { throw Error('Word no dejó leer el texto: ' + textoError(e)); }
-    if (accion !== 'redactar' && !texto) {
-      statusText(alcance === 'seleccion' ? 'Selecciona el texto en el documento, o elige «Todo el documento».' : 'El documento está vacío.', 'mal');
-      return;
-    }
-    let contexto = '';
-    if (accion === 'redactar') {
-      // El contexto se recorta si es muy largo: solo orienta el estilo y los datos del borrador.
-      contexto = texto.length > MAX_TEXTO ? texto.slice(0, MAX_TEXTO) : texto;
-      texto = '';
-    } else if (texto.length > MAX_TEXTO) {
-      statusText('El texto tiene ' + texto.length.toLocaleString('es-PE') + ' caracteres y el límite es ' + MAX_TEXTO.toLocaleString('es-PE') + '. Selecciona una parte más corta.', 'mal');
-      return;
-    }
+    const recortado = leido.texto.length > MAX_TEXTO;
+    if (leido.alcance === 'seleccion') hilo().nota('Sobre la selección');
     controlador = typeof AbortController === 'function' ? new AbortController() : null;
     el('cancelar').hidden = !controlador;
-    const mensaje = { redactar: 'Redactando…', resumir: 'Resumiendo…', reescribir: 'Reescribiendo…', revisar: 'Revisando…', preguntar: 'Buscando la respuesta…' }[accion];
-    statusText(mensaje, 'trabajando');
-    const reloj = () => { if (ocupado && el('status').className === 'trabajando') { statusText(mensaje + ' ' + Math.round((Date.now() - t0) / 1000) + ' s', 'trabajando'); setTimeout(reloj, 1000); } };
+    statusText('Pensando…', 'trabajando');
+    hilo().bajar();
+    const reloj = () => { if (ocupado && el('status').className === 'trabajando') { statusText('Pensando… ' + Math.round((Date.now() - t0) / 1000) + ' s', 'trabajando'); setTimeout(reloj, 1000); } };
     setTimeout(reloj, 1000);
+    const turnos = previo ? [...historial, previo] : historial;
     const solicitud = { method: 'POST', headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ accion, texto, contexto, pedido, perfil: accion === 'redactar' && el('perfil').value || undefined, tono: el('tono').value, formato: el('formato').value }) };
+      body: JSON.stringify({ pedido, historial: turnos, alcance: leido.alcance, texto: leido.texto.slice(0, MAX_TEXTO), recortado }) };
     if (controlador) solicitud.signal = controlador.signal;
-    const r = await fetch('/api/accion', solicitud);
+    const r = await fetch('/api/chat', solicitud);
     let cuerpo = null;
     try { cuerpo = await r.json(); } catch { /* sin JSON */ }
     if (!r.ok) throw Error((cuerpo && cuerpo.error) || 'El servidor respondió con HTTP ' + r.status + '.');
-    ultimo = { accion, alcance, texto, cuerpo };
+    historial = [...turnos, { rol: 'usuario', texto: pedido }];
+    ultimo = { accion: cuerpo.accion, alcance: leido.alcance, texto: leido.texto, recortado, cuerpo };
+    listo = true;
     mostrarResultado();
-    bitacora('accion', { ok: true, accion, alcance, ms: Date.now() - t0, caracteres: (texto || contexto).length,
+    bitacora('accion', { ok: true, accion: cuerpo.accion, alcance: leido.alcance, turno: historial.length, ms: Date.now() - t0, caracteres: leido.texto.length,
       avisos: cuerpo.avisos && cuerpo.avisos.length ? cuerpo.avisos.map(a => a.tipo) : undefined });
   } catch (error) {
+    // Nada se pierde: el pedido vuelve a la caja y el borrador anterior sigue ahí.
+    hilo().quitarUltimo();
+    if (previo) hilo().quitarUltimo();
+    el('pedido').value = pedido;
+    if (ultimo && !listo) { mostrarVista(); mostrarAvisos(avisosPrevios); }
     if (error.name === 'AbortError') statusText('Cancelado. No se cambió nada en el documento.');
-    else { mostrarError('No pude completar la acción. ', error.message); el('reintentar').hidden = false; }
-    bitacora('accion', { nivel: error.name === 'AbortError' ? 'info' : 'error', ok: false, accion, alcance, ms: Date.now() - t0,
+    else { mostrarError('No pude completar el pedido. ', error.message); el('reintentar').hidden = false; }
+    bitacora('accion', { nivel: error.name === 'AbortError' ? 'info' : 'error', ok: false, accion: 'chat', alcance: leido.alcance, ms: Date.now() - t0,
       cancelado: error.name === 'AbortError' || undefined, error: textoError(error) });
   } finally {
     controlador = null;
@@ -182,7 +187,13 @@ el('generar').onclick = async () => {
     const reintentar = !el('reintentar').hidden;
     ocupacion(false);
     el('reintentar').hidden = !reintentar;
+    hilo().bajar();
   }
+};
+globalThis.yupanaNueva = () => {
+  historial = []; ultimo = null; sugerencias = [];
+  ocultarResultados(); statusText(''); el('reintentar').hidden = true;
+  hilo().limpiar();
 };
 el('cancelar').onclick = () => { if (controlador) controlador.abort(); };
 el('reintentar').onclick = () => { el('reintentar').hidden = true; el('generar').onclick(); };
@@ -215,26 +226,29 @@ function deTexto(t) {
   return bloques;
 }
 
+const VISTAS = { revisar: 'vista-revision', preguntar: 'vista-respuesta', conversar: 'vista-respuesta' };
+function mostrarVista() { el(VISTAS[ultimo.accion] || 'vista-texto').hidden = false; }
+
 function mostrarResultado() {
-  const { accion, alcance, cuerpo } = ultimo;
+  const { accion, alcance, recortado, cuerpo } = ultimo;
   mostrarAvisos(cuerpo.avisos);
   if (accion === 'revisar') return mostrarSugerencias();
-  if (accion === 'preguntar') return mostrarRespuesta();
+  if (accion === 'preguntar' || accion === 'conversar') return mostrarRespuesta();
   el('borrador').value = accion === 'reescribir' ? cuerpo.texto : aTexto(cuerpo.bloques);
   el('ayuda-marcas').hidden = accion === 'reescribir';
-  el('titulo-texto').textContent = { redactar: 'Borrador', resumir: 'Resumen', reescribir: 'Versión nueva' }[accion];
+  el('titulo-texto').textContent = TITULOS[accion];
   // Reemplazar solo tiene sentido si lo que se reescribió fue la selección.
-  el('reemplazar').hidden = !(accion === 'reescribir' && alcance === 'seleccion');
+  el('reemplazar').hidden = !(accion === 'reescribir' && alcance === 'seleccion' && !recortado);
   el('insertar').hidden = accion === 'reescribir' && alcance === 'documento';
   el('insertar').textContent = accion === 'reescribir' ? 'Insertar debajo' : 'Insertar en el cursor';
   el('insertar-inicio').hidden = accion !== 'resumir';
   el('insertar-final').hidden = !(accion === 'reescribir' && alcance === 'documento');
   el('vista-texto').hidden = false;
-  statusText('Revisa el texto antes de llevarlo al documento.');
+  statusText('Revísalo antes de llevarlo al documento, o pide un cambio abajo.');
 }
 
 // ---------- Escribir en Word ----------
-const ESTILOS = { titulo: 'Heading1', subtitulo: 'Heading2', parrafo: 'Normal', vineta: 'ListBullet' };
+const ESTILOS = { titulo: 'Heading1', subtitulo: 'Heading2', parrafo: 'Normal', vineta: 'ListParagraph' };
 // Word interpreta «^» como código especial en la búsqueda: se duplica para buscarlo literal.
 const buscable = t => t.replace(/\^/g, '^^');
 
@@ -249,12 +263,36 @@ async function conCambios(context, fn) {
   try { return await fn(); } finally { doc.changeTrackingMode = antes; await context.sync(); }
 }
 
+// Viñetas nativas de Word: cada tramo seguido de viñetas es una lista. Si el cursor estaba dentro de una lista, los
+// párrafos nuevos la heredan: primero se sueltan, para no continuar la lista de la persona.
+async function ponerVinetas(context, puestos) {
+  for (const x of puestos) x.p.load('isListItem');
+  await context.sync();
+  for (const x of puestos) if (x.p.isListItem) { x.p.detachFromList(); x.p.leftIndent = 0; x.p.firstLineIndent = 0; }
+  const listas = [];
+  puestos.forEach((x, i) => {
+    if (!x.vineta) return;
+    if (i && puestos[i - 1].vineta) return listas[listas.length - 1].resto.push(x.p);
+    const lista = x.p.startNewList();
+    lista.load('id');
+    listas.push({ lista, resto: [] });
+  });
+  if (!listas.length) return context.sync();
+  await context.sync();
+  for (const { lista, resto } of listas) {
+    lista.setLevelBullet(0, 'Solid');
+    for (const p of resto) p.attachToList(lista.id, 0);
+  }
+  await context.sync();
+}
+
 async function insertarBloques(bloques, donde) {
   await Word.run(async context => {
     const sel = context.document.getSelection();
     const body = context.document.body;
     await conCambios(context, async () => {
       let previo = null;
+      const puestos = [];
       for (const b of bloques) {
         const p = previo ? previo.insertParagraph(b.texto, 'After')
           : donde === 'inicio' ? body.insertParagraph(b.texto, 'Start')
@@ -262,8 +300,10 @@ async function insertarBloques(bloques, donde) {
           : sel.insertParagraph(b.texto, 'After');
         p.styleBuiltIn = ESTILOS[b.tipo] || 'Normal';
         previo = p;
+        puestos.push({ p, vineta: b.tipo === 'vineta' });
       }
       await context.sync();
+      await ponerVinetas(context, puestos);
     });
   });
 }
@@ -423,8 +463,8 @@ async function irA(fragmento) {
 
 // ---------- Respuesta ----------
 function mostrarRespuesta() {
-  const { respuesta, citas } = ultimo.cuerpo;
-  el('respuesta').textContent = respuesta;
+  const { respuesta, citas = [], calculo } = ultimo.cuerpo;
+  el('respuesta').textContent = respuesta + (calculo ? '\n\nCálculo: ' + calculo : '');
   const lista = el('citas');
   lista.textContent = '';
   for (const c of citas) {
@@ -434,7 +474,7 @@ function mostrarRespuesta() {
     lista.appendChild(li);
   }
   el('vista-respuesta').hidden = false;
-  statusText(citas.length ? 'Las citas vienen del documento: «Ir a la cita» las selecciona.' : 'Respuesta sin citas del documento: verifícala antes de usarla.');
+  statusText(ultimo.accion === 'conversar' ? '' : citas.length ? 'Las citas vienen del documento: «Ir a la cita» las selecciona.' : 'Respuesta sin citas del documento: verifícala antes de usarla.');
 }
 el('copiar-respuesta').onclick = async () => {
   statusText(await copiar(el('respuesta').textContent) ? 'Copiado.' : 'No pude copiar: selecciona el texto de la respuesta y usa Ctrl+C.');

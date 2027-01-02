@@ -9,16 +9,16 @@ Clónalo en la carpeta de al lado de glm-excel (`../glm-excel`): así usa su `.e
 ## Archivos
 | Archivo | Qué hace |
 |---|---|
-| `server.mjs` | Servidor HTTPS local en el puerto 3012. Sirve el panel y los íconos; responde `POST /api/accion` (solo desde el panel), `GET /api/salud`, `POST /api/log` y `GET /api/logs`. `ejecutarAccion` hace la llamada al proveedor con dos intentos; `createHandler(cfg, fetch)` se prueba sin red. `arrancar()` abre el servidor sin cerrar nunca el proceso ni lanzar (devuelve `{ error }`, también con un certificado dañado o un puerto inválido): lo usan `npm start` y el lanzador de Yupana (`glm-excel/yupana.mjs`), que abre las tres apps en un solo proceso, cada una en su puerto. |
-| `acciones.mjs` | Módulo puro: valida la solicitud (`leerSolicitud`), arma los mensajes (`mensajes`), revisa la respuesta del modelo (`leerRespuesta`) y produce los avisos de cifras. Lo usan el servidor, el banco y las pruebas. |
-| `panel.html`, `panel.js` | Panel: formulario → lectura de la selección o el documento → borrador o tarjetas → escritura con `Word.run` cuando la persona hace clic. |
+| `server.mjs` | Servidor HTTPS local en el puerto 3012. Sirve el panel y los íconos; responde `POST /api/chat` (un turno de la conversación), `/api/config` y `/api/config/probar` (proveedor, modelo y key, comunes con Excel: `core/config-node.mjs`), `POST /api/accion` (una acción fija, la usa el banco) (solo desde el panel), `GET /api/salud`, `POST /api/log` y `GET /api/logs`. `ejecutarAccion` hace la llamada al proveedor con dos intentos; `createHandler(cfg, fetch)` se prueba sin red. `arrancar()` abre el servidor sin cerrar nunca el proceso ni lanzar (devuelve `{ error }`, también con un certificado dañado o un puerto inválido): lo usan `npm start` y el lanzador de Yupana (`glm-excel/yupana.mjs`), que abre las tres apps en un solo proceso, cada una en su puerto. |
+| `acciones.mjs` | Módulo puro: valida la solicitud (`leerSolicitud`, `leerTurno` para el chat, donde el modelo elige la acción), arma los mensajes (`mensajes`), revisa la respuesta del modelo (`leerRespuesta`) y produce los avisos de cifras. Lo usan el servidor, el banco y las pruebas. |
+| `panel.html`, `panel.js` | Panel: conversación → lectura de la selección o, si no hay, del documento → borrador o tarjetas → escritura con `Word.run` cuando la persona hace clic. El último resultado se manda como turno anterior para corregirlo. El diseño, el formulario de conexión y el hilo vienen de `core/panel.css`, `core/panel-config.js` y `core/panel-chat.js`. |
 | `manifest.xml` | Manifiesto con el botón **Inicio > Yupana > Abrir Yupana** (apunta a `https://localhost:3012/`). |
 | `img/` | Ícono de la yupana en SVG y PNG (16, 32, 64 y 80 px). |
 | `core/` | **Copia de [yupana-core](https://github.com/Fjgl96/yupana-core)**: lectura de cifras, reintentos, `.env` y lo común de las cuatro apps. No se edita aquí: se cambia en yupana-core y se copia con `node scripts/sincronizar.mjs ../glm-word`. `tests/test-core.mjs` falla si alguien la edita a mano. |
 | `bitacora.mjs` | **Es el mismo archivo en glm-excel y glm-ppt.** Si lo cambias, copia el cambio a los tres. `tests/test-compartidos.mjs` lo comprueba cuando hay otro complemento al lado. |
 | `banco/*.json`, `scripts/banco.mjs` | Banco de casos con el modelo real y su evaluador. |
 | `scripts/prueba-real.mjs`, `scripts/resumen-logs.mjs` | Prueba con el servidor real y resumen de logs. |
-| `tests/` | `test.mjs` (servidor), `test-acciones.mjs`, `test-panel.mjs` (panel con `word-falso.mjs`), `test-banco.mjs`, `test-compartidos.mjs` y `test-core.mjs`. |
+| `tests/` | `test.mjs` (servidor), `test-acciones.mjs`, `test-panel.mjs` (panel con `word-falso.mjs`), `test-chat.mjs` (conversación y cambio de proveedor), `test-banco.mjs`, `test-compartidos.mjs` y `test-core.mjs`. |
 
 ## Contratos con el modelo
 El modelo devuelve solo JSON. Cualquier cambio de contrato va en `acciones.mjs` con su prueba.
@@ -85,3 +85,8 @@ El texto del documento nunca va a la bitácora con el nivel `info`.
 2. Recibir el paquete de cifras de Yupana para Excel por el relevo (`/api/paneles`, `app: "word"`) para redactar informes con cifras y fuentes, como ya hace PowerPoint.
 3. Documentos largos: hoy el límite es 60 000 caracteres por acción; falta trabajar por secciones.
 4. Tablas: la lectura usa `body.text`, así que las tablas llegan como texto plano.
+
+## Word real frente a la simulación
+
+- `styleBuiltIn` no acepta `ListBullet` (Word responde `InvalidArgument`). Las viñetas son listas nativas: `ponerVinetas` usa `startNewList`, `setLevelBullet` y `attachToList`. `tests/word-falso.mjs` rechaza estilos que Word no conoce.
+- Una pregunta que se responde operando cifras del documento trae «calculo». `calculoValido` rehace la cuenta y exige que los operandos estén en el documento; si no cuadra, las cifras nuevas se avisan como antes.

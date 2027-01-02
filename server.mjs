@@ -10,7 +10,8 @@ import { leerEnv, cargarEntorno as cargarEntornoCore } from './core/env-node.mjs
 import { REINTENTABLES, pedirConReintento } from './core/reintento.mjs';
 import { errorDiagnostico } from './core/errores.mjs';
 import { normalizarFin } from './core/proveedor.mjs';
-import { leerSolicitud, mensajes, leerRespuesta, notaReintento, reintentable } from './acciones.mjs';
+import { atenderConfig } from './core/config-node.mjs';
+import { leerSolicitud, leerTurno, mensajes, leerRespuesta, notaReintento, reintentable } from './acciones.mjs';
 
 const ROOT = dirname(fileURLToPath(import.meta.url));
 export const VERSION = JSON.parse(readFileSync(join(ROOT, 'package.json'), 'utf8')).version;
@@ -20,6 +21,9 @@ const HOSTS = new Set(['localhost:' + PUERTO, '127.0.0.1:' + PUERTO]);
 const ARCHIVOS = new Map([
   ['/', ['panel.html', 'text/html; charset=utf-8']],
   ['/panel.js', ['panel.js', 'text/javascript; charset=utf-8']],
+  ['/panel.css', ['core/panel.css', 'text/css; charset=utf-8']],
+  ['/panel-config.js', ['core/panel-config.js', 'text/javascript; charset=utf-8']],
+  ['/panel-chat.js', ['core/panel-chat.js', 'text/javascript; charset=utf-8']],
   ['/icono.svg', ['img/icono.svg', 'image/svg+xml']],
   ['/icono-16.png', ['img/icono-16.png', 'image/png']],
   ['/icono-32.png', ['img/icono-32.png', 'image/png']],
@@ -45,7 +49,8 @@ export function getConfig(env = cargarEntorno()) {
     baseUrl: String(env.LLM_BASE_URL || '').replace(/\/+$/, ''), model: env.LLM_MODEL || '', apiKey: env.LLM_API_KEY || '',
     logsDir: env.LOGS_DIR ? resolve(ROOT, env.LOGS_DIR) : process.env.NODE_TEST_CONTEXT ? '' : join(ROOT, 'logs'),
     logNivel: env.LOG_NIVEL || 'info',
-    fuenteKey: env.fuenteKey || '',
+    fuenteKey: env.fuenteKey || '', keyProtegida: !!env.keyProtegida,
+    sinKeyPorProveedor: !!env.sinKeyPorProveedor, urlInvalida: !!env.urlInvalida,
     salida: Math.min(Math.max(Math.trunc(Number(env.LLM_MAX_SALIDA)) || SALIDA, 1024), 65536),
     temperatura: env.LLM_TEMPERATURE === undefined || env.LLM_TEMPERATURE === '' ? undefined : Number(env.LLM_TEMPERATURE),
   };
@@ -126,6 +131,15 @@ export function createHandler(cfg, fetchImpl = globalThis.fetch) {
   const bit = cfg.bitacora || crearBitacora({ dir: cfg.logsDir, app: 'glm-word', version: VERSION, nivel: cfg.logNivel });
   const json = (res, status, obj) => { res.writeHead(status, { 'Content-Type': 'application/json; charset=utf-8' }); res.end(JSON.stringify(obj)); };
   const listo = () => cfg.baseUrl && cfg.model && cfg.apiKey;
+  // Relee la configuración antes de usarla: un cambio hecho en Excel o PowerPoint vale aquí sin reiniciar. Si no se
+  // puede leer o quedó incompleta, sigue la anterior.
+  const refrescar = () => {
+    if (typeof cfg.recargar !== 'function') return;
+    try {
+      const n = cfg.recargar();
+      if (!n.urlInvalida && !n.sinKeyPorProveedor && n.baseUrl && n.model && n.apiKey) Object.assign(cfg, n);
+    } catch (error) { bit.escribir({ tipo: 'config_recarga', nivel: 'aviso', motivo: errorDiagnostico(error, { secretos: cfg.apiKey, stack: false, largo: 200 }) }); }
+  };
 
   async function handler(req, res) {
     let ruta = '/';
@@ -137,14 +151,26 @@ export function createHandler(cfg, fetchImpl = globalThis.fetch) {
         const [file, type] = ARCHIVOS.get(ruta);
         if (!existsSync(join(ROOT, file))) { res.writeHead(404); return res.end(); }
         res.setHeader('Content-Type', type);
-        res.setHeader('Cache-Control', 'no-store');
+        // Office no muestra en la cinta los íconos servidos con no-store.
+        res.setHeader('Cache-Control', /^\/icono[-.]/.test(ruta) ? 'public, max-age=3600' : 'no-store');
         return res.end(readFileSync(join(ROOT, file)));
       }
       if (!mismoOrigen(req.headers)) {
         bit.escribir({ tipo: 'bloqueado', nivel: 'aviso', de_prueba: !!req.headers['x-glm-prueba'] || undefined, ruta, origen_pedido: String(req.headers.origin || req.headers.host || '?').slice(0, 80) });
         res.writeHead(403); return res.end();
       }
+      // Conexión con el modelo: la misma configuración de Excel. Cambiarla exige además el origen del panel.
+      if ((ruta === '/api/config' && ['GET', 'POST'].includes(req.method)) || (ruta === '/api/config/probar' && req.method === 'POST')) {
+        if (req.method === 'POST' && req.headers.origin !== ORIGEN) { res.writeHead(403); return res.end(); }
+        let input = {};
+        if (req.method === 'POST') { try { input = JSON.parse((await leerCuerpo(req, 10000)) || 'null'); } catch { return json(res, 400, { error: 'JSON inválido' }); } }
+        else refrescar();
+        const r = await atenderConfig({ metodo: req.method, ruta, input, cfg, raiz: cfg.raiz || ROOT, llavero: cfg.llavero, version: VERSION, fetchImpl, anotar: e => bit.escribir(e),
+          leer: () => (cfg.recargar ? cfg.recargar() : getConfig()) });
+        return json(res, r.status, r.cuerpo);
+      }
       if (req.method === 'GET' && ruta === '/api/salud') {
+        refrescar();
         return json(res, 200, { app: 'glm-word', version: VERSION, modelo: cfg.model, proveedor: proveedor(cfg), key: !!cfg.apiKey, sesion: bit.sesion });
       }
       if (req.method === 'GET' && ruta === '/api/logs') {
@@ -156,17 +182,19 @@ export function createHandler(cfg, fetchImpl = globalThis.fetch) {
         return json(res, 200, { ok: true, registrados: bit.desdePanel(cuerpo) });
       }
       // Las acciones solo las pide el panel (el navegador siempre declara el origen en un POST).
-      if (req.method !== 'POST' || ruta !== '/api/accion' || req.headers.origin !== ORIGEN) {
+      if (req.method !== 'POST' || !['/api/accion', '/api/chat'].includes(ruta) || req.headers.origin !== ORIGEN) {
         bit.escribir({ tipo: 'bloqueado', nivel: 'aviso', de_prueba: !!req.headers['x-glm-prueba'] || undefined, ruta, metodo: req.method });
         res.writeHead(403); return res.end();
       }
       const t = await leerCuerpo(req, 300000);
       if (t === null) return json(res, 413, { error: 'El texto supera el tamaño permitido. Selecciona una parte más corta.' });
       let sol;
-      try { sol = leerSolicitud(JSON.parse(t || 'null')); }
+      try { sol = (ruta === '/api/chat' ? leerTurno : leerSolicitud)(JSON.parse(t || 'null')); }
       catch (error) { return json(res, 400, { error: error instanceof SyntaxError ? 'JSON inválido' : error.message }); }
+      refrescar();
       if (!listo()) return json(res, 500, { error: 'Completa LLM_BASE_URL, LLM_MODEL y LLM_API_KEY en el archivo .env y reinicia el servidor.' });
-      const r = await ejecutarAccion(sol, cfg, fetchImpl, bit);
+      // Cada pedido termina con la configuración con la que empezó, aunque cambie mientras tanto.
+      const r = await ejecutarAccion(sol, { ...cfg }, fetchImpl, bit);
       return json(res, r.status, r.cuerpo);
     } catch (error) {
       bit.escribir({ tipo: 'error_servidor', nivel: 'error', ruta, error: errorDiagnostico(error, { secretos: cfg.apiKey, largo: 800 }) });
@@ -197,13 +225,16 @@ export function leerCerts(dir = join(homedir(), '.office-addin-dev-certs')) {
   return { key: readFileSync(join(dir, 'localhost.key')), cert: readFileSync(join(dir, 'localhost.crt')) };
 }
 
-export function arrancar({ entorno, certs, puerto = PUERTO, crearServidor, dirCerts, log = console.log } = {}) {
+// «releer» devuelve el entorno vigente antes de cada pedido (por defecto, el de los .env; con un «entorno» dado, ese).
+export function arrancar({ entorno, releer, certs, puerto = PUERTO, crearServidor, dirCerts, log = console.log } = {}) {
+  const fijo = entorno;
   if (!entorno) {
     try { entorno = cargarEntorno(); }
     catch (error) { return Promise.resolve({ error: error.message + '. Revisa que el archivo no esté abierto en otro programa ni bloqueado.' }); }
   }
   const { cfg, error } = revisarArranque(entorno);
   if (error) return Promise.resolve({ error });
+  cfg.recargar = () => getConfig(releer ? releer() : fijo || cargarEntorno());
   // Un certificado ilegible o dañado, o un puerto inválido, lanzan al leer, crear o escuchar: también vuelven como { error }.
   let handler, server;
   try {
