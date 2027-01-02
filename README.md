@@ -17,6 +17,8 @@ Es el tercer complemento de la familia Yupana, junto a [Yupana para Excel](https
 Reglas que cumple siempre:
 
 - **Nada se escribe en el documento sin tu clic.** Todo llega primero como borrador editable o como tarjeta.
+- **Tipo de documento.** En Redactar, elige memo de crédito, informe mensual de gestión o acta de comité. También puedes dejar la redacción general. Aporta los datos del caso y revisa los pendientes antes de insertar.
+- **Sentido y respaldo.** Al reescribir, Yupana busca cambios de moneda, unidad, signo, concepto, negación y repeticiones. En los resúmenes permite omitir partidas, pero avisa si desaparece parte de una serie de pagos iguales. Al preguntar, contrasta los importes con las cinco citas que puede mostrar. Son señales para revisar el original y pueden equivocarse con frases ambiguas.
 - **Conserva tus cifras.** Si al reescribir se pierde o cambia una cifra, o un resumen trae una cifra que el documento no tiene, el servidor le pide al modelo que lo corrija. Si sigue mal, el panel te lo avisa con las cifras exactas.
 - **Control de cambios opcional.** Marca la casilla y cada cambio que haga Yupana queda como revisión de Word, para aceptarlo o rechazarlo. Tu modo de control de cambios vuelve a como estaba.
 - **No reemplaza otro texto por error.** Si moviste la selección después de generar, «Reemplazar la selección» se niega y te avisa.

@@ -111,7 +111,8 @@ test('preguntar: las citas que no están en el documento se descartan con aviso'
   const texto = 'El pago se hace a 30 días. La penalidad es 2 % mensual.';
   const r = lee({ accion: 'preguntar', texto, pedido: '¿Plazo?' }, { respuesta: 'A 30 días, con penalidad de 2 % mensual.', citas: ['El pago se hace a 30 días.', 'Se paga a 60 días.', 'El pago se hace a 30 días.'] });
   assert.deepEqual(r.resultado.citas, ['El pago se hace a 30 días.']);
-  assert.deepEqual(r.avisos.map(a => a.tipo), ['citas_descartadas']);
+  assert.deepEqual(r.avisos.map(a => a.tipo), ['citas_descartadas', 'sin_cita']);
+  assert.ok(reintentable(r.avisos), 'la penalidad aparece en el documento pero no en la cita visible');
   const inventada = lee({ accion: 'preguntar', texto, pedido: '¿Plazo?' }, { respuesta: 'A 45 días.', citas: [] });
   assert.deepEqual(inventada.avisos.map(a => [a.tipo, a.cifras]), [['cifras_nuevas', ['45']]]);
   assert.throws(() => lee({ accion: 'preguntar', texto, pedido: '¿?' }, { citas: [] }), e => e.regla === 'forma');

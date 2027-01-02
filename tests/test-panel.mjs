@@ -222,3 +222,14 @@ test('cada elemento que usa panel.js existe en panel.html, con su etiqueta', asy
   for (const id of ['accion', 'alcance', 'tono', 'formato', 'pedido', 'borrador']) assert.match(html, new RegExp(`for="${id}"`), 'etiqueta de ' + id);
   assert.doesNotMatch(html + js, /GLM para|Asistente GLM/, 'el nombre visible es Yupana');
 });
+
+test('redactar envía el perfil seleccionado y resumir oculta el selector', async () => {
+  const p = panelSimulado({ servidor: ok({ accion: 'redactar', bloques: [{ tipo: 'parrafo', texto: 'Pendiente' }] }) });
+  await p.vaciar();
+  p.el('perfil').value = 'credito';
+  p.el('pedido').value = 'Preparar un memo para el comité';
+  await generar(p);
+  assert.equal(p.pedidos[0].perfil, 'credito');
+  elegir(p, 'resumir');
+  assert.equal(p.el('bloque-perfil').hidden, true);
+});
