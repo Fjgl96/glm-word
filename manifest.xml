@@ -5,13 +5,13 @@
            xmlns:ov="http://schemas.microsoft.com/office/taskpaneappversionoverrides"
            xsi:type="TaskPaneApp">
   <Id>986629a1-42c6-4cff-8c42-19ca3fa68127</Id>
-  <Version>0.1.0.0</Version>
+  <Version>0.1.1.0</Version>
   <ProviderName>Yupana</ProviderName>
   <DefaultLocale>es-PE</DefaultLocale>
   <DisplayName DefaultValue="Yupana para Word"/>
   <Description DefaultValue="Redacta, resume, reescribe y revisa tu documento con tu propio modelo (GLM u otro compatible con OpenAI)."/>
-  <IconUrl DefaultValue="https://localhost:3012/icono-32.png"/>
-  <HighResolutionIconUrl DefaultValue="https://localhost:3012/icono-64.png"/>
+  <IconUrl DefaultValue="https://localhost:3012/icono-32.png?v=2"/>
+  <HighResolutionIconUrl DefaultValue="https://localhost:3012/icono-64.png?v=2"/>
   <SupportUrl DefaultValue="https://localhost:3012/"/>
   <AppDomains>
     <AppDomain>https://localhost:3012</AppDomain>
@@ -71,9 +71,9 @@
     </Hosts>
     <Resources>
       <bt:Images>
-        <bt:Image id="Icon.16" DefaultValue="https://localhost:3012/icono-16.png"/>
-        <bt:Image id="Icon.32" DefaultValue="https://localhost:3012/icono-32.png"/>
-        <bt:Image id="Icon.80" DefaultValue="https://localhost:3012/icono-80.png"/>
+        <bt:Image id="Icon.16" DefaultValue="https://localhost:3012/icono-16.png?v=2"/>
+        <bt:Image id="Icon.32" DefaultValue="https://localhost:3012/icono-32.png?v=2"/>
+        <bt:Image id="Icon.80" DefaultValue="https://localhost:3012/icono-80.png?v=2"/>
       </bt:Images>
       <bt:Urls>
         <bt:Url id="Taskpane.Url" DefaultValue="https://localhost:3012/"/>

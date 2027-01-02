@@ -63,7 +63,7 @@ test('el manifiesto apunta al puerto 3012 y a archivos que el servidor sirve', (
   assert.ok(urls.length >= 5);
   for (const [, puerto, ruta] of urls) {
     assert.equal(puerto, '3012');
-    assert.ok(['/', '/icono-16.png', '/icono-32.png', '/icono-64.png', '/icono-80.png'].includes(ruta), ruta);
+    assert.ok(['/', '/icono-16.png', '/icono-32.png', '/icono-64.png', '/icono-80.png'].includes(ruta.split('?')[0]), ruta);
   }
   assert.doesNotMatch(m, /GLM para|Asistente GLM/, 'el nombre visible es Yupana');
 });

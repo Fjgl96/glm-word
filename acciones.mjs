@@ -7,7 +7,7 @@
 //   revisar           → { sugerencias: [{ original, sugerencia, tipo, motivo }] }
 //   preguntar         → { respuesta, citas: [fragmento literal del documento] }
 import { cambioDeSentido, sinSustento } from './core/criterio.mjs';
-import { valorNumero, numeros, cifras, faltantes } from './core/cifras.mjs';
+import { valorNumero, numeros, apariciones, cifras, faltantes } from './core/cifras.mjs';
 
 export const ACCIONES = ['redactar', 'resumir', 'reescribir', 'revisar', 'preguntar'];
 export const TONOS = {
@@ -84,8 +84,130 @@ const CONTRATO = {
     'Si el documento no lo dice, responde eso y deja citas vacío.',
 };
 
+// ---------- Cálculos ----------
+// En el chat se puede preguntar algo que sale de operar cifras del documento («¿qué % de las ventas es la deuda?»).
+// El modelo escribe la operación y aquí se rehace: los operandos tienen que estar en el documento o en lo que dijo la
+// persona, y el resultado tiene que cuadrar con su redondeo. Si no, no cuenta como sustento de ninguna cifra.
+const DATO_CALCULO = new Set([100, 1000, 12]);
+function evaluar(expresion) {
+  const t = expresion.match(/\d+(?:\.\d+)?|[-+*/()]/g) || [];
+  let i = 0;
+  const factor = () => {
+    if (t[i] === '-') { i++; return -factor(); }
+    if (t[i] === '(') { i++; const v = suma(); if (t[i++] !== ')') throw Error('paréntesis'); return v; }
+    if (!/^\d/.test(t[i] || '')) throw Error('falta un número');
+    return Number(t[i++]);
+  };
+  const producto = () => { let v = factor(); while (t[i] === '*' || t[i] === '/') v = t[i++] === '*' ? v * factor() : v / factor(); return v; };
+  const suma = () => { let v = producto(); while (t[i] === '+' || t[i] === '-') v = t[i++] === '+' ? v + producto() : v - producto(); return v; };
+  const v = suma();
+  if (i !== t.length) throw Error('sobra texto');
+  return v;
+}
+export function calculoValido(calculo, fuente) {
+  if (typeof calculo !== 'string' || calculo.length > 300 || /\n/.test(calculo.trim())) return false;
+  const partes = calculo.split(/[=≈]/);
+  // «a ÷ b = 0.129 = 12.9 %»: cada paso después del igual tiene que dar lo mismo.
+  if (partes.length < 2 || partes.length > 4) return false;
+  // Con posición y sin quitar repetidos: una misma cifra puede entrar dos veces en la operación.
+  const operandos = apariciones(partes[0]);
+  if (operandos.length < 2) return false;
+  const ajenos = operandos.filter(n => !DATO_CALCULO.has(n.valor)).map(n => n.texto);
+  if (!ajenos.length || faltantes(ajenos.join('; '), fuente).length) return false;
+  let desde = 0, expresion = '';
+  for (const n of operandos) {
+    expresion += partes[0].slice(desde, n.inicio).replace(/S\/\.?/g, '') + ' ' + n.valor + ' ';
+    desde = n.fin;
+  }
+  expresion = (expresion + partes[0].slice(desde)).replace(/[÷:]/g, '/').replace(/[×·]/g, '*').replace(/ x /gi, ' * ').replace(/[−–]/g, '-').replace(/[^\d.+\-*/()]/g, ' ');
+  let v;
+  try { v = evaluar(expresion); } catch { return false; }
+  return Number.isFinite(v) && partes.slice(1).every(parte => {
+    const dados = apariciones(parte);
+    if (dados.length !== 1) return false;
+    const [res] = dados;
+    const decimales = (/[.,](\d+)(?!.*\d)/.exec(res.texto) || ['', ''])[1].length;
+    const margen = 0.51 * 10 ** -decimales * (res.base ? Math.abs(res.valor / res.base) : 1);
+    const cerca = x => Math.abs(Math.abs(x) - Math.abs(res.valor)) <= margen;
+    return cerca(v) || (/%/.test(parte) && cerca(v * 100));
+  });
+}
+
+// ---------- Conversación ----------
+// En el chat la persona pide con sus palabras y el modelo decide la acción. Cada turno devuelve uno de los contratos de
+// arriba más «accion»; «conversar» es para saludar, aclarar o decir qué falta. El último borrador va en el historial,
+// así que «más corto» o «quita el segundo punto» corrigen ese borrador.
+export const MAX_TURNOS = 12;
+export const MAX_HISTORIAL = 40000;
+const ALCANCES = ['seleccion', 'documento', 'ninguno'];
+
+export function leerTurno(cuerpo) {
+  if (!cuerpo || typeof cuerpo !== 'object' || Array.isArray(cuerpo)) throw Error('Solicitud inválida.');
+  const pedido = texto(cuerpo.pedido, MAX_PEDIDO, 'pedido');
+  if (!pedido) throw Error('Escribe qué necesitas.');
+  const crudo = cuerpo.historial === undefined ? [] : cuerpo.historial;
+  if (!Array.isArray(crudo) || crudo.some(m => !m || !['usuario', 'asistente'].includes(m.rol) || typeof m.texto !== 'string')) throw Error('Historial inválido.');
+  // Se conservan los turnos más recientes que entran en el límite.
+  const historial = [];
+  let largo = 0;
+  for (const m of crudo.slice(-MAX_TURNOS).reverse()) {
+    largo += m.texto.length;
+    if (largo > MAX_HISTORIAL) break;
+    historial.unshift({ rol: m.rol, texto: m.texto });
+  }
+  while (historial.length && historial[0].rol !== 'usuario') historial.shift();
+  const doc = texto(cuerpo.texto, MAX_TEXTO, 'texto');
+  return { accion: 'chat', pedido, historial, texto: doc, contexto: '', recortado: cuerpo.recortado === true,
+    alcance: !doc ? 'ninguno' : ALCANCES.includes(cuerpo.alcance) ? cuerpo.alcance : 'documento' };
+}
+
+function mensajesTurno(t, nota) {
+  const sistema = [
+    COMUN,
+    'Conversas con la persona. En cada turno elige la acción que responde a su pedido y devuelve el JSON de esa acción con el campo "accion" al comienzo.',
+    ...Object.entries(CONTRATO).map(([k, c]) => `Acción "${k}": ${c}`),
+    'Acción "conversar": saluda, aclara o explica qué falta para trabajar. Formato: {"accion":"conversar","respuesta":"..."}. Úsala también si el pedido necesita un texto y no hay documento.',
+    'Si la respuesta a una pregunta se obtiene operando cifras del documento o del pedido, calcúlala: agrega el campo "calculo" con una sola operación completa en una línea, por ejemplo "S/ 30 mil ÷ S/ 120 mil = 25 %", cita los fragmentos con esas cifras y da el resultado en la respuesta. Copia las cifras como aparecen.',
+    'Para preguntas sobre el documento usa "preguntar". Si piden escribir algo nuevo usa "redactar". Si piden cambiar el texto del documento (tono, largo, idioma) usa "reescribir"; si piden buscar errores, "revisar".',
+    'Si el pedido corrige o continúa tu resultado anterior, usa la misma acción de ese resultado y devuelve el resultado completo ya corregido, no solo el cambio.',
+    'Al resumir usa viñetas salvo que pidan otra forma. Si piden un memo de crédito, un informe de gestión o un acta: ' + Object.values(PERFILES_WORD).join(' '),
+    nota ? 'Corrección del intento anterior: ' + nota : '',
+  ].filter(Boolean).join('\n');
+  const donde = t.alcance === 'seleccion' ? 'Texto seleccionado en el documento' : 'Documento completo';
+  const actual = t.pedido + (t.texto ? `\n\n${donde}:\n<<<DOCUMENTO\n${t.texto}\nDOCUMENTO>>>` : '\n\n(El documento está vacío.)');
+  return [{ role: 'system', content: sistema }, ...t.historial.map(m => ({ role: m.rol === 'usuario' ? 'user' : 'assistant', content: m.texto })), { role: 'user', content: actual }];
+}
+
+function anterior(t) {
+  const u = t.historial.filter(m => m.rol === 'asistente').at(-1);
+  try { return u ? JSON.parse(u.texto).accion : ''; } catch { return ''; }
+}
+
+function leerRespuestaTurno(t, content) {
+  const j = leerJSON(content);
+  let accion = j && j.accion;
+  if (accion === 'conversar') {
+    if (typeof j.respuesta !== 'string' || !j.respuesta.trim()) throw fuera('Falta la respuesta.', 'forma');
+    return { resultado: { accion, respuesta: j.respuesta.trim(), citas: [] }, avisos: [] };
+  }
+  if (!ACCIONES.includes(accion)) throw fuera('Falta la acción.', 'forma');
+  // Sin selección, «reescribir» justo después de un borrador se refiere a ese borrador, no al documento.
+  if (accion === 'reescribir' && typeof j.texto === 'string' && ['redactar', 'resumir'].includes(anterior(t)) && t.alcance !== 'seleccion') {
+    accion = 'redactar';
+    j.bloques = j.texto.split('\n').filter(x => x.trim()).map(x => ({ tipo: 'parrafo', texto: x }));
+  }
+  if (NECESITA_TEXTO.has(accion) && !t.texto) throw fuera('No hay texto en el documento para esa acción.', 'sin_texto');
+  // Las cifras que la persona dio en turnos anteriores también cuentan como dadas; las de un borrador anterior, no.
+  const pedido = [...t.historial.filter(m => m.rol === 'usuario').map(m => m.texto), t.pedido].join('\n');
+  const sol = { accion, pedido, texto: accion === 'redactar' ? '' : t.texto, contexto: accion === 'redactar' ? t.texto : '' };
+  const { resultado, avisos } = leerRespuesta(sol, JSON.stringify(j));
+  if (t.recortado) avisos.push({ tipo: 'recortado', mensaje: `El documento es largo: trabajé con los primeros ${MAX_TEXTO.toLocaleString('es-PE')} caracteres. Selecciona una parte para ir al detalle.` });
+  return { resultado: { accion, ...resultado }, avisos };
+}
+
 // Mensajes para el proveedor. «nota» explica al reintento qué falló la primera vez.
 export function mensajes(sol, nota = '') {
+  if (sol.accion === 'chat') return mensajesTurno(sol, nota);
   const partes = [];
   if (sol.accion === 'reescribir') partes.push('Tono: ' + TONOS[sol.tono] + '.');
   if (sol.accion === 'resumir') partes.push('Extensión: ' + FORMATOS[sol.formato] + '.');
@@ -134,6 +256,7 @@ const veces = (aguja, pajar) => { let n = 0, i = -1; while ((i = pajar.indexOf(a
 // Revisa la respuesta del modelo. Devuelve { resultado, avisos }: los avisos no bloquean, pero el servidor
 // reintenta una vez cuando los hay y, si siguen, los muestra en el panel para que la persona decida.
 export function leerRespuesta(sol, content) {
+  if (sol.accion === 'chat') return leerRespuestaTurno(sol, content);
   const j = leerJSON(content);
   if (!j || typeof j !== 'object') throw fuera('Respuesta vacía.', 'forma');
   const avisos = [];
@@ -187,19 +310,21 @@ export function leerRespuesta(sol, content) {
     else sinRespaldo++;
   }
   if (sinRespaldo) avisos.push({ tipo: 'citas_descartadas', cantidad: sinRespaldo, mensaje: 'Algunas citas no aparecen tal cual en el documento y no se muestran.' });
-  const nuevas = faltantes(j.respuesta, sol.texto + '\n' + sol.pedido);
+  const calculo = calculoValido(j.calculo, sol.texto + '\n' + sol.pedido) ? j.calculo.trim() : '';
+  const nuevas = faltantes(j.respuesta, sol.texto + '\n' + sol.pedido + '\n' + calculo);
   if (nuevas.length) avisos.push({ tipo: 'cifras_nuevas', cifras: nuevas, mensaje: 'La respuesta trae cifras que no están en el documento.' });
   const visibles = citas.slice(0, 5).join('\n');
   if (sinRespaldo > citas.length) avisos.push({ tipo: 'pocas_citas', mensaje: 'La mayoría de las citas no coincide con el documento.' });
-  if (!nuevas.length && sinSustento(j.respuesta, visibles)) {
+  if (!nuevas.length && !calculo && sinSustento(j.respuesta, visibles)) {
     avisos.push({ tipo: 'sin_cita', mensaje: 'Hay cifras sin respaldo en las citas visibles. Verifica la cláusula, la moneda y la unidad.' });
   }
-  return { resultado: { respuesta: j.respuesta.trim(), citas: citas.slice(0, 5) }, avisos };
+  return { resultado: { respuesta: j.respuesta.trim(), citas: citas.slice(0, 5), ...(calculo ? { calculo } : {}) }, avisos };
 }
 
 // Texto para el reintento, a partir de lo que falló.
 export function notaReintento(error, avisos = []) {
   if (error) {
+    if (error.regla === 'sin_texto') return 'El documento está vacío: usa "redactar" o "conversar".';
     if (error.regla === 'sin_coincidencias') return 'Copia «original» letra por letra en una sola línea. Conserva las cifras y el sentido en la sugerencia.';
     return 'La respuesta no cumplió el formato JSON pedido. Devuelve solo el objeto JSON.';
   }

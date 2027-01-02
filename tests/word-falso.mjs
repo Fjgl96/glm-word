@@ -6,11 +6,14 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 
+// Nombres que acepta styleBuiltIn en Word (Word.BuiltInStyleName). «ListBullet» no existe: Word responde InvalidArgument.
+const ESTILOS_WORD = new Set(['Normal', 'Heading1', 'Heading2', 'Heading3', 'Title', 'Subtitle', 'ListParagraph', 'Quote', 'NoSpacing']);
+
 export function documentoFalso(textos = [], { seleccion } = {}) {
   const doc = {
     parrafos: textos.map(t => ({ texto: t, estilo: 'Normal' })),
     comentarios: [], escrituras: [], changeTrackingMode: 'Off',
-    seleccion: null,
+    seleccion: null, listas: 0,
   };
   const idx = p => { const i = doc.parrafos.indexOf(p); if (i < 0) throw Error('Párrafo eliminado'); return i; };
   const registrar = (que, texto) => doc.escrituras.push({ que, texto, seguimiento: doc.changeTrackingMode });
@@ -25,12 +28,26 @@ export function documentoFalso(textos = [], { seleccion } = {}) {
     const r = {
       get text() { return fin === undefined ? p.texto : p.texto.slice(inicio, fin); },
       load() { return r; },
-      set styleBuiltIn(v) { p.estilo = v; }, get styleBuiltIn() { return p.estilo; },
+      set styleBuiltIn(v) { if (!ESTILOS_WORD.has(v)) throw Object.assign(Error('InvalidArgument'), { code: 'InvalidArgument' }); p.estilo = v; }, get styleBuiltIn() { return p.estilo; },
       insertParagraph(texto, lugar) {
         if (!['Before', 'After'].includes(lugar)) throw Error('InvalidArgument');
         const [np] = nuevoParrafo(texto, idx(p) + (lugar === 'After' ? 1 : 0));
+        np.lista = p.lista;
         registrar('parrafo', texto);
         return rango(np);
+      },
+      get isListItem() { return !!p.lista; },
+      detachFromList() { if (!p.lista) throw Error('GeneralException'); p.lista = undefined; },
+      startNewList() {
+        if (p.lista) throw Error('GeneralException');
+        const lista = { id: ++doc.listas, load() {}, setLevelBullet(nivel, tipo) { lista.marca = tipo; } };
+        p.lista = lista;
+        return lista;
+      },
+      attachToList(id) {
+        const q = doc.parrafos.find(x => x.lista && x.lista.id === id);
+        if (!q) throw Error('ItemNotFound');
+        p.lista = q.lista;
       },
       insertText(texto, lugar) {
         if (lugar !== 'Replace') throw Error('Solo Replace en la simulación');
@@ -104,16 +121,11 @@ function nodoFalso(id, tag = 'div') {
 export function panelSimulado({ doc = documentoFalso(['']), servidor, api13 = true, api14 = true, portapapeles } = {}) {
   const nodos = {};
   const el = id => (nodos[id] ||= nodoFalso(id));
-  el('alcance').value = 'seleccion';
-  el('alcance').options = ['seleccion', 'documento', 'ninguno'].map(value => ({ value, hidden: false }));
-  el('accion').value = 'redactar';
-  el('tono').value = 'formal';
-  el('formato').value = 'vinetas';
   const eventos = [], pedidos = [];
   const fetchFalso = async (url, init) => {
     if (url === '/api/log') { eventos.push(...JSON.parse(init.body).eventos); return { ok: true, json: async () => ({}) }; }
     if (url === '/api/salud') return { ok: true, json: async () => ({ app: 'glm-word', version: '0', modelo: 'glm-prueba', proveedor: 'api.prueba', key: true }) };
-    if (url === '/api/accion') {
+    if (url === '/api/chat') {
       const cuerpo = JSON.parse(init.body);
       pedidos.push(cuerpo);
       const r = await servidor(cuerpo, init);
@@ -127,9 +139,11 @@ export function panelSimulado({ doc = documentoFalso(['']), servidor, api13 = tr
     HostType: { Word: 'Word' }, onReady: f => { listo = f; },
     context: { requirements: { isSetSupported: (_s, v) => v === '1.3' ? api13 : v === '1.4' ? api14 : true }, diagnostics: { platform: 'PC', version: '16.0' } },
   };
+  const hilo = [];
+  const YupanaHilo = { usuario: x => hilo.push({ rol: 'usuario', texto: x }), archivar: (titulo, x) => hilo.push({ rol: 'previa', titulo, texto: x }), nota: x => { hilo.at(-1).nota = x; }, quitarUltimo: () => hilo.pop(), limpiar: () => { hilo.length = 0; }, bajar() {} };
   const timers = [];
   const ctx = {
-    document: { getElementById: el, createElement: tag => nodoFalso('', tag) }, Office, Word, fetch: fetchFalso,
+    document: { getElementById: el, createElement: tag => nodoFalso('', tag) }, Office, Word, YupanaHilo, fetch: fetchFalso,
     navigator: portapapeles ? { clipboard: { writeText: async t => { portapapeles.push(t); } } } : {},
     Blob, JSON, Date, Math, String, Number, Array, Object, Error, Promise, Map, Set, RegExp, AbortController,
     setTimeout: f => { timers.push(f); return timers.length; }, clearTimeout: () => {}, addEventListener: () => {},
@@ -144,5 +158,6 @@ export function panelSimulado({ doc = documentoFalso(['']), servidor, api13 = tr
     const botones = Object.fromEntries((fila ? fila.children : []).map(b => [b._texto, b]));
     return { texto: t.textContent, botones };
   });
-  return { el, doc, eventos, pedidos, vaciar, esperar, tarjetas, ctx };
+  // Hilo simulado: lo que la persona ve arriba del resultado.
+  return { el, hilo, doc, eventos, pedidos, vaciar, esperar, tarjetas, ctx };
 }
